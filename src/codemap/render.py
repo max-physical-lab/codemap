@@ -128,12 +128,12 @@ padding-block:10px calc(6px + env(safe-area-inset-bottom,0px));padding-left:{SID
 .sub select{{border:1px solid var(--rule);border-radius:6px;background:var(--bg);padding:2px 6px;cursor:pointer;font-size:12px}}
 .sub button{{border:0;background:none;color:var(--accent);cursor:pointer;padding:0;font-size:12px}}
 .sub button:disabled{{color:var(--muted);cursor:default}}
-svg#tl{{display:block;width:100%;height:68px;margin-top:6px;touch-action:none;user-select:none;-webkit-user-select:none;cursor:crosshair}}
+svg#tl{{display:block;width:100%;height:68px;margin-top:6px;touch-action:none;user-select:none;-webkit-user-select:none;cursor:ew-resize}}
 #tl .area{{fill:var(--cell)}}#tl .line{{fill:none;stroke:var(--ink2);stroke-width:1;stroke-opacity:.6}}
-#tl .veil{{fill:var(--veil)}}#tl .sel{{fill:none;stroke:var(--ink);stroke-width:1}}
+#tl .veil{{fill:var(--veil)}}
 #tl .grip{{fill:var(--ink);cursor:ew-resize}}#tl .gripline{{stroke:var(--bg);stroke-width:1}}
 #tl .tick{{stroke:var(--rule)}}#tl .tt{{font:11px var(--sans);fill:var(--muted);font-variant-numeric:tabular-nums}}
-#tl .tt.m{{fill:var(--ink);font-weight:600}}
+#tl .tt{{text-anchor:middle}}#tl .tt.first{{text-anchor:start}}#tl .tt.now{{text-anchor:end;fill:var(--ink);font-weight:600}}
 #tl .head{{stroke:var(--accent);stroke-width:1.5}}#tl .knob{{fill:var(--accent);stroke:var(--bg);stroke-width:2;cursor:grab}}
 #tl .im{{stroke:var(--bg);stroke-width:.8}}#tl .im.high{{fill:var(--high)}}#tl .im.mid{{fill:var(--mid)}}#tl .im.low{{fill:var(--low)}}
 #tl .im.ring{{fill:var(--bg);stroke-width:1.3}}#tl .im.ring.high{{stroke:var(--high)}}#tl .im.ring.mid{{stroke:var(--mid)}}#tl .im.ring.low{{stroke:var(--low)}}
@@ -219,12 +219,12 @@ order, folders and files as tiles sized by lines of code, one numbered dot per i
 <div class="at" id="at"></div>
 <span class="pos" id="pos"></span>
 </div>
-<svg id="tl" role="slider" aria-label="Timeline: drag across it to choose a range, drag the blue knob to move through history"
-aria-valuemin="1" aria-valuemax="{len(data.get('commits', []))}" tabindex="0"></svg>
-<div class="row sub"><span class="rng" id="rng"></span><span class="hint">Drag across the timeline to choose a range · space plays · ← → step · Esc leaves</span>
+<svg id="tl" role="slider" aria-label="How far back: drag on the scale (commits ago, log) to set where the replay starts; it always ends now. Drag the blue knob to move through it"
+aria-valuemin="2" aria-valuemax="{len(data.get('commits', []))}" tabindex="0"></svg>
+<div class="row sub"><span class="rng" id="rng"></span><span class="hint">Drag the scale to choose how far back · drag the knob to scrub · space plays · ← → step · Esc leaves</span>
 <span class="opts"><select id="speed" aria-label="Playback speed"><option value="10">10 commits/s</option><option value="30">30 commits/s</option>
 <option value="100">100 commits/s</option><option value="300">300 commits/s</option></select>
-<button type="button" id="full">Reset range</button><button type="button" class="exit" id="exit">Back to now</button></span></div>
+<button type="button" class="exit" id="exit">Back to now</button></span></div>
 </footer>
 <div id="tip" hidden></div>
 <script type="application/json" id="codemap-data">{json_for_script(page)}</script>

@@ -277,27 +277,31 @@
   document.addEventListener("pointerdown", (e) => { if (!svg.contains(e.target) && !tl.contains(e.target) && e.target !== tl) hide(); });
 
   // ---- History mode: the dock with play, the commit at the playhead and the timeline ----
-  const TL_H = 68, PAD = 8, TRACK_Y = 14, TRACK_H = 30;
+  // The scale is commits ago on a log axis (core.lookback): now at the right edge, the first commit at the left. The window always ends
+  // now; dragging on the scale sets how far back it starts (kept per viewer), the knob scrubs inside it.
+  const TL_H = 68, PAD = 8, TRACK_Y = 14, TRACK_H = 30, L = C.lookback(N);
   let tlW = 800, ticks = null;
-  const xOf = (k) => PAD + (N > 1 ? k / (N - 1) : 0) * (tlW - 2 * PAD);
-  const kOf = (x) => Math.max(0, Math.min(N - 1, Math.round(((x - PAD) / (tlW - 2 * PAD)) * (N - 1))));
+  const inner = () => tlW - 2 * PAD;
+  const xOf = (k) => PAD + (1 - L.u(k)) * inner();
+  const kOf = (x) => L.k(1 - (x - PAD) / inner());
+  const startOf = (w) => Math.max(0, N - Math.max(2, Math.min(w, N)));  // a window of w commits ending now
+  const ago = (k) => N - 1 - k;
   function backdrop() {
-    const n = Math.max(Math.floor(tlW - 2 * PAD), 2), max = Math.max(...total, 1), pts = [];
-    for (let i = 0; i <= n; i++) {
-      const k = Math.round((i / n) * (N - 1));
-      pts.push(`${(PAD + i).toFixed(1)},${(TRACK_Y + TRACK_H - (total[k] / max) * (TRACK_H - 2)).toFixed(1)}`);
-    }
+    const n = Math.max(Math.floor(inner()), 2), max = Math.max(...total, 1), pts = [];
+    for (let i = 0; i <= n; i++) pts.push(`${(PAD + i).toFixed(1)},${(TRACK_Y + TRACK_H - (total[kOf(PAD + i)] / max) * (TRACK_H - 2)).toFixed(1)}`);
     const line = "M" + pts.join(" L");
     const parts = [`<path class="area" d="${line} L${(PAD + n).toFixed(1)},${TRACK_Y + TRACK_H} L${PAD},${TRACK_Y + TRACK_H} Z"/>`, `<path class="line" d="${line}"/>`];
-    let prev = "", lastX = -1e9;
-    for (let k = 0; k < N; k++) {
-      const d = day(T[k]);
-      if (d === prev) continue;
-      prev = d;
-      const x = xOf(k), month = d.endsWith(" 1") || k === 0;
+    const tick = (x, label, cls) => {
       parts.push(`<line class="tick" x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${TRACK_Y + TRACK_H}" y2="${TRACK_Y + TRACK_H + 4}"/>`);
-      if (x - lastX >= 64 && x < tlW - 40) { parts.push(`<text class="tt${month ? " m" : ""}" x="${x.toFixed(1)}" y="${TL_H - 6}">${d}</text>`); lastX = x; }
+      if (label) parts.push(`<text class="tt${cls ? " " + cls : ""}" x="${x.toFixed(1)}" y="${TL_H - 6}">${label}</text>`);
+    };
+    const short = (b) => (b >= 1000 ? `${b / 1000}k` : String(b));
+    for (const b of L.ticks(56 / inner())) {
+      const x = xOf(N - 1 - b);
+      if (x > PAD + 70 && x < tlW - PAD - 34) tick(x, short(b));
     }
+    tick(PAD, day(T[0]), "first");
+    tick(tlW - PAD, "now", "now");
     for (const i of D.issues) {
       if (i.o >= T[0]) parts.push(`<circle class="im ${sevOf(i.s)}" cx="${xOf(kAtTime(i.o)).toFixed(1)}" cy="6" r="2.6"/>`);
       if (i.c != null && i.d && i.c >= T[0]) parts.push(`<circle class="im ring ${sevOf(i.s)}" cx="${xOf(kAtTime(i.c)).toFixed(1)}" cy="6" r="2.6"/>`);
@@ -307,72 +311,58 @@
   function drawDock() {
     const w = Math.max(tl.clientWidth || 800, 200);
     if (w !== tlW || !ticks) { tlW = w; ticks = backdrop(); }
-    const xa = xOf(view.range[0]), xb = xOf(view.range[1]), xp = xOf(view.cursor);
-    const whole = view.range[0] === 0 && view.range[1] === N - 1;
-    const grip = (x) => `<rect class="grip" x="${(x - 3.5).toFixed(1)}" y="${TRACK_Y - 3}" width="7" height="${TRACK_H + 6}" rx="2"/>` +
-      `<line class="gripline" x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${TRACK_Y + 8}" y2="${TRACK_Y + TRACK_H - 8}"/>`;
+    const xa = xOf(view.range[0]), xp = xOf(view.cursor), whole = view.range[0] === 0;
     tl.setAttribute("viewBox", `0 0 ${tlW} ${TL_H}`);
     tl.innerHTML = ticks +
       `<rect class="veil" x="0" y="${TRACK_Y - 4}" width="${Math.max(xa, 0).toFixed(1)}" height="${TRACK_H + 8}"/>` +
-      `<rect class="veil" x="${xb.toFixed(1)}" y="${TRACK_Y - 4}" width="${Math.max(tlW - xb, 0).toFixed(1)}" height="${TRACK_H + 8}"/>` +
-      (whole ? "" : `<rect class="sel" x="${xa.toFixed(1)}" y="${TRACK_Y - 3}" width="${Math.max(xb - xa, 0.5).toFixed(1)}" height="${TRACK_H + 6}"/>` + grip(xa) + grip(xb)) +
+      `<rect class="grip" x="${(xa - 3.5).toFixed(1)}" y="${TRACK_Y - 3}" width="7" height="${TRACK_H + 6}" rx="2"/>` +
+      `<line class="gripline" x1="${xa.toFixed(1)}" x2="${xa.toFixed(1)}" y1="${TRACK_Y + 8}" y2="${TRACK_Y + TRACK_H - 8}"/>` +
       `<line class="head" x1="${xp.toFixed(1)}" x2="${xp.toFixed(1)}" y1="${TRACK_Y - 6}" y2="${TRACK_Y + TRACK_H + 2}"/>` +
       `<circle class="knob" cx="${xp.toFixed(1)}" cy="${TRACK_Y + TRACK_H + 2}" r="6"/>`;
     const c = commits[view.cursor];
     $("at").innerHTML = `<a href="${esc(D.commitUrl + c[1])}" target="_blank" rel="noopener">${esc(c[1].slice(0, 8))}</a>` +
       `<time>${stamp(c[0])}</time><span class="subj" title="${esc(c[2])}">${esc(c[2])}</span>`;
-    $("pos").textContent = `${num(view.cursor + 1)} / ${num(N)}`;
-    $("rng").textContent = whole ? "whole history" : `${day(T[view.range[0]])} – ${day(T[view.range[1]])} · ${num(view.range[1] - view.range[0] + 1)} commits`;
-    $("full").disabled = whole;
-    tl.setAttribute("aria-valuenow", String(view.cursor + 1));
-    tl.setAttribute("aria-valuetext", `${c[1].slice(0, 8)}, ${stamp(c[0])}`);
+    $("pos").textContent = ago(view.cursor) ? `${num(ago(view.cursor))} ago` : "now";
+    const n = N - view.range[0];
+    $("rng").textContent = whole ? `Whole history · ${num(N)} commits since ${day(T[0])}` : `Last ${num(n)} commits · since ${day(T[view.range[0]])}`;
+    tl.setAttribute("aria-valuenow", String(n));
+    tl.setAttribute("aria-valuetext", `${num(n)} commits back, since ${day(T[view.range[0]])}; playhead ${c[1].slice(0, 8)}, ${stamp(c[0])}`);
   }
   function commitTip(e, k) {
     const c = commits[k];
-    tip.innerHTML = cardHtml({ title: c[1].slice(0, 8), sub: c[2], rows: [["When", stamp(c[0])], ["Commit", `${num(k + 1)} of ${num(N)}`]] });
+    tip.innerHTML = cardHtml({ title: c[1].slice(0, 8), sub: c[2], rows: [["When", stamp(c[0])], ["Commits ago", ago(k) ? num(ago(k)) : "now"]] });
     tip.hidden = false; placeTip(e);
+  }
+  // Set how far back the window starts (a window of `w` commits ending now); kept for the next visit.
+  function setWindow(w, settle) {
+    view.range = [startOf(w), N - 1];
+    if (settle) { store.set("window", N - view.range[0]); rerank(); view.cursor = view.range[0]; draw(); } else drawDock();
   }
   let drag = null;
   const px = (e) => { const b = tl.getBoundingClientRect(); return ((e.clientX - b.left) / b.width) * tlW; };
+  const py = (e) => { const b = tl.getBoundingClientRect(); return ((e.clientY - b.top) / b.height) * TL_H; };
+  const onKnob = (e) => Math.hypot(px(e) - xOf(view.cursor), py(e) - (TRACK_Y + TRACK_H + 2)) <= 11;  // the knob, not the handle it may sit on
   tl.addEventListener("pointerdown", (e) => {
-    const x = px(e), xa = xOf(view.range[0]), xb = xOf(view.range[1]), xp = xOf(view.cursor);
-    const whole = view.range[0] === 0 && view.range[1] === N - 1;
+    const x = px(e);
     tl.setPointerCapture(e.pointerId);
     pause();
-    if (Math.abs(x - xp) <= 9) drag = { kind: "head" };
-    else if (!whole && Math.abs(x - xa) <= 7) drag = { kind: "edge", which: 0 };
-    else if (!whole && Math.abs(x - xb) <= 7) drag = { kind: "edge", which: 1 };
-    else drag = { kind: "brush", x0: x, moved: false };
+    if (onKnob(e)) drag = "head";
+    else { drag = "from"; setWindow(N - kOf(x), false); commitTip(e, view.range[0]); }
     e.preventDefault();
   });
   tl.addEventListener("pointermove", (e) => {
-    const x = px(e), k = kOf(x);
+    const k = kOf(px(e));
     if (!drag) { if (e.pointerType === "mouse") commitTip(e, k); return; }
-    commitTip(e, k);
-    if (drag.kind === "head") { view.cursor = k; draw(); return; }
-    if (drag.kind === "edge") {
-      const r = view.range.slice(); r[drag.which] = k;
-      if (r[0] > r[1]) { r.reverse(); drag.which = 1 - drag.which; }
-      view.range = r; drawDock();
-      return;
-    }
-    if (Math.abs(x - drag.x0) > 4) {
-      drag.moved = true;
-      const a = kOf(Math.min(x, drag.x0)), b = kOf(Math.max(x, drag.x0));
-      view.range = [a, Math.max(b, a)]; drawDock();
-    }
+    if (drag === "head") { view.cursor = Math.max(k, view.range[0]); commitTip(e, view.cursor); draw(); return; }
+    setWindow(N - k, false); commitTip(e, view.range[0]);
   });
   tl.addEventListener("pointerleave", (e) => { if (!drag && e.pointerType === "mouse") tip.hidden = true; });
-  tl.addEventListener("pointerup", (e) => {
+  tl.addEventListener("pointerup", () => {
     if (!drag) return;
     const d = drag; drag = null; tip.hidden = true;
-    if (d.kind === "brush" && !d.moved) { view.cursor = kOf(px(e)); draw(); return; }
-    if (d.kind === "head") return;
-    rerank(); view.cursor = view.range[0]; draw();
+    if (d === "from") setWindow(N - view.range[0], true);
   });
   tl.addEventListener("pointercancel", () => { drag = null; tip.hidden = true; });
-  tl.addEventListener("dblclick", () => resetRange());
-  function resetRange() { pause(); view.range = [0, N - 1]; rerank(); view.cursor = N - 1; draw(); }
 
   const PLAY = '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 1.5v11l9.5-5.5z"/></svg>';
   const PAUSE = '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 1.5h3.2v11H2.5zM8.3 1.5h3.2v11H8.3z"/></svg>';
@@ -398,7 +388,7 @@
     view.playing = false;
     $("play").innerHTML = PLAY; $("play").setAttribute("aria-label", "Play");
   }
-  function step(dk) { pause(); view.cursor = Math.max(0, Math.min(N - 1, view.cursor + dk)); draw(); }
+  function step(dk) { pause(); view.cursor = Math.max(view.range[0], Math.min(N - 1, view.cursor + dk)); draw(); }
 
   // History is a mode: it shows the Activity layer through time; leaving it returns to the newest commit.
   function setHistory(on) {
@@ -407,7 +397,7 @@
     document.body.classList.toggle("history", on);
     $("history").setAttribute("aria-pressed", String(on));
     $("dock").hidden = !on;
-    if (on) { if (view.layer !== "activity") setLayer("activity", false); ticks = null; }
+    if (on) { if (view.layer !== "activity") setLayer("activity", false); ticks = null; view.range = [startOf(store.get("window", N)), N - 1]; rerank(); view.cursor = N - 1; }
     else { view.range = [0, N - 1]; view.cursor = N - 1; rank = null; rerank(); }
     for (const l of ["tests", "repo"]) $("layer-" + l).disabled = on || !layerOk[l];
     draw();
@@ -422,7 +412,6 @@
   $("history").addEventListener("click", () => setHistory(!view.history));
   $("exit").addEventListener("click", () => setHistory(false));
   $("play").addEventListener("click", () => (view.playing ? pause() : play()));
-  $("full").addEventListener("click", resetRange);
   $("speed").value = String(view.speed);
   $("speed").addEventListener("change", (e) => { view.speed = +e.target.value; store.set("speed", view.speed); });
   $("done").checked = view.done;

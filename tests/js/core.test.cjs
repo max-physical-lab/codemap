@@ -95,3 +95,16 @@ test("dots never overlap, stay inside a box on their target's chain, and sit nea
   // a tiny tile's dots go to its folder, the one holding it, not across the map
   for (let i = 0; i < 12; i++) assert.ok(["a/tiny.py", "a"].includes(spots.get(i).box.path) || spots.get(i).box.top === undefined);
 });
+
+test("the look-back scale puts now at 0 and the first commit at 1, a decade per equal width", () => {
+  const L = C.lookback(1001);
+  assert.equal(L.u(1000), 0);
+  assert.equal(L.u(0), 1);
+  const w1 = L.u(990) - L.u(1000), w2 = L.u(900) - L.u(990);  // 0→10 ago and 10→100 ago
+  assert.ok(Math.abs(Math.log1p(10) / Math.log1p(1000) - w1) < 1e-12 && w2 > 0);
+  for (const k of [0, 1, 500, 989, 999, 1000]) assert.equal(L.k(L.u(k)), k, `k ${k} round-trips`);
+  assert.equal(L.k(-1), 1000); assert.equal(L.k(2), 0);
+  assert.deepEqual(L.ticks(0), [1, 2, 5, 10, 20, 50, 100, 200, 500]);
+  assert.ok(L.ticks(0.12).every((b, i, a) => i === 0 || L.u(1000 - b) - L.u(1000 - a[i - 1]) >= 0.12));
+  assert.equal(C.lookback(1).u(0), 0); assert.equal(C.lookback(1).k(0.5), 0);
+});

@@ -220,5 +220,27 @@
   // Glow of a file last touched `age` commits ago: 1 at the touch, fading with time constant tau (commits).
   const heat = (age, tau) => (age < 0 ? 0 : Math.exp(-age / tau));
 
-  globalThis.codemapCore = { placeDots, zoneOf, touchIndex, lastTouch, totals, heat, makeState, seek, linesMap, tree, collapse, squarify, layout, rankOf, target, issuesAt, under };
+  // ---- History's scale: commits ago on a log axis, now at u = 0 and the first commit at u = 1 ----
+  // Recent history gets the room: each decade of commits ago (1-9, 10-99, 100-999 …) takes the same width.
+  function lookback(n) {
+    const span = Math.log1p(Math.max(n - 1, 0));
+    return {
+      u: (k) => (span > 0 ? Math.log1p(n - 1 - k) / span : 0),
+      k: (u) => Math.max(0, Math.min(n - 1, n - 1 - Math.round(Math.expm1(Math.min(Math.max(u, 0), 1) * span)))),
+      // tick counts (commits ago) 1, 2, 5, 10, 20, 50 … below n, for labels at least `gap` apart in u
+      ticks(gap) {
+        const out = [];
+        let last = -Infinity;
+        for (let e = 1; e < n; e *= 10) for (const m of [1, 2, 5]) {
+          const b = m * e;
+          if (b >= n - 1) return out;
+          const u = Math.log1p(b) / span;
+          if (u - last >= gap) { out.push(b); last = u; }
+        }
+        return out;
+      },
+    };
+  }
+
+  globalThis.codemapCore = { placeDots, zoneOf, touchIndex, lastTouch, totals, heat, makeState, seek, linesMap, tree, collapse, squarify, layout, rankOf, target, issuesAt, under, lookback };
 })();

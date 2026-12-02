@@ -45,3 +45,19 @@ def load(path: Path | None) -> Config:
     if path is None or not path.exists():
         return Config()
     return parse(tomllib.loads(path.read_text(encoding="utf-8")))
+
+
+def uncovered(cfg: Config, files: list[str]) -> list[str]:
+    """Top-level entries holding code that no zone takes (a zone's path, less its excludes unless another zone takes them).
+    Empty without zones: the plain treemap shows everything."""
+    if not cfg.zones:
+        return []
+
+    def taken(f: str) -> bool:
+        for z in cfg.zones:
+            inside = any(f == p or f.startswith(p + "/") for p in z.paths)
+            if inside and not any(f == e or f.startswith(e + "/") for e in z.exclude):
+                return True
+        return False
+
+    return sorted({f.split("/", 1)[0] for f in files if not taken(f)})

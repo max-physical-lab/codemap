@@ -63,6 +63,10 @@ def main(argv: list[str] | None = None) -> int:
     meta = Meta(repo_name, _sha(args.repo), datetime.now(timezone.utc).replace(microsecond=0))
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "index.html").write_text(render(lay, dots, meta), encoding="utf-8")
+    missing = config_mod.uncovered(cfg, list(s.lines))
+    if missing:  # a new top-level folder no zone lists would silently drop off the map: fail, so the list gets updated
+        print(f"codemap: error: code outside every zone (add to a zone in the config): {', '.join(missing)}", file=sys.stderr)
+        return 1
     print(f"codemap: {len(s.lines)} code files, {sum(s.lines.values())} lines, {len(dots)} open issues -> {args.out / 'index.html'}")
     return 0
 

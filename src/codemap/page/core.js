@@ -200,5 +200,5 @@
   // Glow of a file last touched `age` commits ago: 1 at the touch, fading with time constant tau (commits).
   const heat = (age, tau) => (age < 0 ? 0 : Math.exp(-age / tau));
 
-  globalThis.codemapCore = { touchIndex, lastTouch, totals, heat, makeState, seek, linesMap, tree, collapse, squarify, layout, rankOf, target, dotBox, fits, issuesAt, under };
+  globalThis.codemapCore = { zoneOf, touchIndex, lastTouch, totals, heat, makeState, seek, linesMap, tree, collapse, squarify, layout, rankOf, target, dotBox, fits, issuesAt, under };
 })();

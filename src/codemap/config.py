@@ -26,6 +26,7 @@ class Zone:
 class Config:
     zones: tuple[Zone, ...] = ()
     extensions: tuple[str, ...] = DEFAULT_EXTENSIONS
+    units: tuple[str, ...] = ()  # glob patterns of folders the repo layer draws as one tile (a study, a dataset)
 
 
 def parse(data: dict) -> Config:
@@ -42,7 +43,8 @@ def parse(data: dict) -> Config:
         if not paths:
             raise ValueError(f"zone {zid} has no paths")
         zones.append(Zone(zid, z.get("caption", zid), paths, tuple(p.strip("/") for p in z.get("exclude", []))))
-    return Config(tuple(zones), extensions)
+    units = tuple(str(u).strip("/") for u in data.get("units", []))
+    return Config(tuple(zones), extensions, units)
 
 
 def load(path: Path | None) -> Config:
@@ -60,17 +62,22 @@ def is_source(path: str, cfg: Config) -> bool:
     return "." in name and ("." + name.rsplit(".", 1)[-1] in SOURCE_EXTENSIONS or path.endswith(cfg.extensions))
 
 
+def taken(cfg: Config, f: str) -> bool:
+    for z in cfg.zones:
+        inside = any(f == p or f.startswith(p + "/") for p in z.paths)
+        if inside and not any(f == e or f.startswith(e + "/") for e in z.exclude):
+            return True
+    return False
+
+
+def outside(cfg: Config, files: list[str]) -> list[str]:
+    """Top-level entries of any file no zone takes (the repo layer's last band)."""
+    return sorted({f.split("/", 1)[0] for f in files if not taken(cfg, f)}) if cfg.zones else []
+
+
 def uncovered(cfg: Config, files: list[str]) -> list[str]:
     """Top-level entries holding code that no zone takes (a zone's path, less its excludes unless another zone takes them).
     Pass every tracked file: only source files count. Empty without zones: the plain treemap shows everything."""
     if not cfg.zones:
         return []
-
-    def taken(f: str) -> bool:
-        for z in cfg.zones:
-            inside = any(f == p or f.startswith(p + "/") for p in z.paths)
-            if inside and not any(f == e or f.startswith(e + "/") for e in z.exclude):
-                return True
-        return False
-
-    return sorted({f.split("/", 1)[0] for f in files if is_source(f, cfg) and not taken(f)})
+    return sorted({f.split("/", 1)[0] for f in files if is_source(f, cfg) and not taken(cfg, f)})

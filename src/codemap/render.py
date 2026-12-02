@@ -12,10 +12,14 @@ SEVERITIES = ("high", "mid", "low")
 # Clean editorial: white ground, ink type, hairline rules, one ink-blue accent; colour only where it means something.
 TOKENS = ("--bg:#ffffff;--ink:#14161a;--ink2:#3d434d;--muted:#6f7682;--rule:#e2e5ea;--cell:#eceef2;--cell2:#f6f7f9;"
           "--accent:#1d47c8;--tip-bg:#14161a;--tip-fg:#ffffff;--high:#c42b2b;--mid:#b8780f;--low:#7a818c;"
-          "--pass:#2f7d4f;--fail:#c42b2b;--veil:rgba(255,255,255,.72)")
+          "--pass:#2f7d4f;--fail:#c42b2b;--veil:rgba(255,255,255,.72);"
+          "--k-code:#cdd7f2;--k-test:#d3e8d9;--k-data:#efe0bf;--k-docs:#e2d8f1;--k-media:#f1d6da;"
+          "--zc0:#3d63c9;--zc1:#2f8a6c;--zc2:#b07a1c;--zc3:#8a4fb8;--zc4:#7a818c;--zc5:#b8475a")
 DARK = ("--bg:#101215;--ink:#eceef1;--ink2:#c3c8d0;--muted:#8d949e;--rule:#2a2e35;--cell:#1f2329;--cell2:#171a1f;"
         "--accent:#7d9cff;--tip-bg:#eceef1;--tip-fg:#101215;--high:#ff6b62;--mid:#e2a73a;--low:#8d949e;"
-        "--pass:#4fb878;--fail:#ff6b62;--veil:rgba(16,18,21,.72);color-scheme:dark")
+        "--pass:#4fb878;--fail:#ff6b62;--veil:rgba(16,18,21,.72);"
+        "--k-code:#2b3550;--k-test:#24392c;--k-data:#41361f;--k-docs:#352c45;--k-media:#462a30;"
+        "--zc0:#7d9cff;--zc1:#55c29a;--zc2:#e0a74a;--zc3:#bb8ae6;--zc4:#8d949e;--zc5:#ef7f92;color-scheme:dark")
 SIDE = "max(20px,env(safe-area-inset-left,0px))"
 SIDE_R = "max(20px,env(safe-area-inset-right,0px))"
 
@@ -55,6 +59,7 @@ background-position:calc(100% - 7px) 55%,calc(100% - 3px) 55%;background-size:4p
 .legend i{{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;vertical-align:-1px}}
 .legend i.ring{{border:1.6px solid var(--ink2);width:7px;height:7px}}
 .legend b{{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}}
+.legend b.out{{background:transparent;border:1.8px solid var(--fail);width:8px;height:8px}}
 .legend .ramp{{width:56px;height:8px;border-radius:2px;background:linear-gradient(90deg,var(--cell),var(--accent));display:inline-block;vertical-align:0;margin:0 6px}}
 .wrap{{overflow-x:auto;padding-block:6px 170px;padding-left:max(8px,env(safe-area-inset-left,0px));padding-right:max(8px,env(safe-area-inset-right,0px));-webkit-overflow-scrolling:touch}}
 svg.arch{{display:block;width:100%;min-width:760px;height:auto}}
@@ -69,6 +74,12 @@ svg .glow{{fill:var(--accent);pointer-events:none}}
 svg .tile.mod.pass{{fill:var(--pass);fill-opacity:.32}}
 svg .tile.mod.fail{{fill:var(--fail);fill-opacity:.85}}
 svg .tile.dir.fail{{stroke:var(--fail);stroke-opacity:1;stroke-width:1.4}}
+svg .tile.k0{{fill:var(--k-code)}}svg .tile.k1{{fill:var(--k-test)}}svg .tile.k2{{fill:var(--k-data)}}svg .tile.k3{{fill:var(--k-docs)}}svg .tile.k4{{fill:var(--k-media)}}
+svg .tile.unit{{fill:var(--k-data);stroke:var(--ink);stroke-width:1}}
+svg .tile.heavy{{stroke:var(--fail);stroke-width:1.8}}
+svg .stripe{{pointer-events:none}}
+svg .tile.match{{stroke:var(--ink);stroke-width:1.6}}
+svg .tl.unit{{font-family:var(--sans);font-weight:600;fill:var(--ink)}}
 svg .tl,svg .cap,svg .capn,svg .across{{pointer-events:none}}
 svg .tl{{font-family:var(--mono);fill:var(--muted)}}
 svg .tl.dir{{font-family:var(--sans);fill:var(--ink);font-weight:600}}
@@ -161,7 +172,7 @@ def render(data: dict, meta: Meta) -> str:
 <header class="top">
 <div class="brand"><h1>Codemap</h1>{_menu(meta)}</div>
 <div class="tools">
-<span class="seg" role="group" aria-label="Map layer"><button type="button" id="layer-activity" aria-pressed="true">Activity</button><button type="button" id="layer-tests" aria-pressed="false">Tests</button></span>
+<span class="seg" role="group" aria-label="Map layer"><button type="button" id="layer-activity" aria-pressed="true">Activity</button><button type="button" id="layer-tests" aria-pressed="false">Tests</button><button type="button" id="layer-repo" aria-pressed="false">Repo</button></span>
 <label><input type="checkbox" id="done"> Completed issues</label>
 <label>Dot size <input type="range" id="dot" min="0.5" max="2.5" step="0.1" aria-label="Dot size"></label>
 </div>

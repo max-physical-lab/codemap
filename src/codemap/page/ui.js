@@ -25,9 +25,26 @@
   const touches = C.touchIndex(D.paths.length, commits), pathIdx = new Map(D.paths.map((p, i) => [p, i]));
   const total = C.totals(commits);
   const hasTests = !!(D.tests && Object.keys(D.tests).length);
+  const KINDS = ["code", "test", "data", "docs", "media"], HEAVY = 1 << 20;
+  const RL = D.repoLayer || { files: [], units: [], outside: [], targets: {} };
+  const units = new Map(RL.units.map((u) => [u.path, u]));
+  const unitOf = (p) => { for (const u of RL.units) if (p.startsWith(u.path + "/")) return u.path; return null; };
+  const repoSizes = new Map(), repoInfo = new Map();
+  for (const [p, b, k, bin] of RL.files) {
+    repoInfo.set(p, { bytes: b, kind: k, binary: !!bin });
+    const key = unitOf(p) || p;
+    repoSizes.set(key, (repoSizes.get(key) || 0) + b);
+  }
+  const repoZones = D.zones.length && RL.outside.length
+    ? [...D.zones, { id: "_outside", caption: "Outside the zones", paths: RL.outside, exclude: [] }] : D.zones;
+  const zoneIndex = (p) => { const z = C.zoneOf(D.zones, p); return z ? D.zones.indexOf(z) : -1; };
+  // a big asset in plain git: media or data over 1 MB (an LFS pointer is a few hundred bytes, so LFS files never qualify)
+  const heavy = (r) => r.bytes > HEAVY && (r.kind === 2 || r.kind === 4);
+  const size = (b) => (b >= 1 << 20 ? (b / (1 << 20)).toFixed(1) + " MB" : b >= 1024 ? Math.round(b / 1024) + " KB" : b + " B");
 
   const view = { range: [0, N - 1], cursor: N - 1, playing: false, speed: store.get("speed", 30), done: store.get("done", false),
-                 dot: store.get("dot", 1), layer: hasTests ? store.get("layer", "activity") : "activity" };
+                 dot: store.get("dot", 1), layer: store.get("layer", "activity") };
+  if (!{ activity: 1, tests: hasTests || Object.keys(RL.targets).length, repo: RL.files.length }[view.layer]) view.layer = "activity";
   const state = C.makeState(D.paths.length);
   let rank = null;
   const rerank = () => { rank = C.rankOf(C.linesMap(D.paths, C.seek(C.makeState(D.paths.length), commits, view.range[1]).lines), D.zones); };
@@ -50,11 +67,17 @@
   function drawLegend() {
     const sev = SEV.map((s) => `<span><i style="background:var(--${s})"></i>${s}</span>`).join("");
     const done = view.done ? `<span><i class="ring"></i>completed</span>` : "";
-    const layer = view.layer === "tests"
-      ? `<span><b style="background:var(--pass);opacity:.45"></b>tests pass</span><span><b style="background:var(--fail)"></b>tests fail</span>` +
-        `<span>${view.cursor === N - 1 ? "newest report " + esc((D.testsNewest || "").slice(0, 16).replace("T", " ")) : "test results are shown at the newest commit"}</span>`
-      : `<span>earlier<span class="ramp"></span>just changed</span>`;
-    $("legend").innerHTML = `<span class="label">Issues</span>${sev}${done}<span class="label">${view.layer === "tests" ? "Tests" : "Activity"}</span>${layer}`;
+    let layer;
+    if (view.layer === "tests") {
+      layer = `<span><b style="background:var(--pass);opacity:.45"></b>pass</span><span><b style="background:var(--fail)"></b>fail</span>` +
+        `<span class="label">Edge: code it exercises</span>` +
+        D.zones.map((z, i) => `<span><b style="background:var(--zc${i % 6})"></b>${esc(z.caption.replace(/\s{2,}.*/, ""))}</span>`).join("");
+    } else if (view.layer === "repo") {
+      layer = KINDS.map((k, i) => `<span><b style="background:var(--k-${k})"></b>${k}</span>`).join("") +
+        `<span><b class="out"></b>asset over 1 MB in plain git</span><span>size = bytes · newest commit</span>`;
+    } else layer = `<span>earlier<span class="ramp"></span>just changed</span>`;
+    const name = { activity: "Activity", tests: "Tests", repo: "Repo" }[view.layer];
+    $("legend").innerHTML = `<span class="label">Issues</span>${sev}${done}<span class="label">${name}</span>${layer}`;
   }
 
   // ---- the map ----
@@ -76,6 +99,17 @@
       s += "\ntests: " + [[r[2], "failed"], [r[1], "passed"], [r[3], "skipped"]].filter((x) => x[0]).map((x) => x[0] + " " + x[1]).join(", ");
     return s;
   }
+  function repoTip(t) {
+    const u = units.get(t.top);
+    if (u) {
+      const plots = u.plots.length ? "\nplots: " + u.plots.slice(0, 6).join(", ") + (u.plots.length > 6 ? ` +${u.plots.length - 6}` : "") : "";
+      return `${u.path}/\n${num(u.files)} files · ${size(u.bytes)}${u.readme ? " · README" : ""}${plots}\nClick to open it on GitHub`;
+    }
+    if (t.dir) return `${t.path}/\n${size(t.lines)}`;
+    const r = repoInfo.get(t.path);
+    if (!r) return t.path;
+    return `${t.path}\n${size(r.bytes)} · ${KINDS[r.kind]}${r.binary ? " · binary" : ""}${heavy(r) ? " · over 1 MB in plain git (LFS candidate)" : ""}`;
+  }
   function dirFails(t) {
     const pre = t.top + "/";
     for (const f in D.tests) if (D.tests[f][0] === "fail" && f.startsWith(pre)) return true;
@@ -83,12 +117,14 @@
   }
   function draw() {
     C.seek(state, commits, view.cursor);
-    const lay = C.layout(C.linesMap(D.paths, state.lines), D.zones, rank);
+    const repoOn = view.layer === "repo";
+    const lay = repoOn ? C.layout(repoSizes, repoZones, null) : C.layout(C.linesMap(D.paths, state.lines), D.zones, rank);
+    const zonesNow = repoOn ? repoZones : D.zones;
     const now = T[view.cursor], latest = view.cursor === N - 1, testsOn = view.layer === "tests" && latest && hasTests;
     const r = 9.5 * view.dot, step = 21 * view.dot, k = view.cursor, tk = tau();
     const groups = new Map(), across = [];
     for (const e of C.issuesAt(D.issues, now, T[view.range[0]], view.done)) {
-      const tg = C.target(lay, D.zones, e.issue.p);
+      const tg = C.target(lay, zonesNow, e.issue.p);
       if (!tg) { across.push(e); continue; }
       if (!groups.has(tg.box)) groups.set(tg.box, []);
       groups.get(tg.box).push(e);
@@ -99,26 +135,43 @@
     const out = [`<g transform="translate(0,${head.toFixed(1)})">`];
     for (const b of lay.bands) {
       const name = b.zone ? b.zone.caption : D.repo;
-      out.push(`<rect class="zone" x="${b.x}" y="${b.y.toFixed(1)}" width="${b.w}" height="${b.h.toFixed(1)}" data-tip="${esc(name + "\n" + num(b.lines) + " lines")}"/>`,
+      const amount = repoOn ? size(b.lines) : num(b.lines) + " lines";
+      out.push(`<rect class="zone" x="${b.x}" y="${b.y.toFixed(1)}" width="${b.w}" height="${b.h.toFixed(1)}" data-tip="${esc(name + "\n" + amount)}"/>`,
         `<line class="zonerule" x1="${b.x}" x2="${b.x + b.w}" y1="${b.y.toFixed(1)}" y2="${b.y.toFixed(1)}"/>`,
         `<text class="cap" x="${b.x}" y="${(b.y + 17).toFixed(1)}">${esc(name.toUpperCase())}</text>`,
-        `<text class="capn" x="${b.x + b.w}" y="${(b.y + 17).toFixed(1)}" text-anchor="end">${num(b.lines)} lines</text>`);
+        `<text class="capn" x="${b.x + b.w}" y="${(b.y + 17).toFixed(1)}" text-anchor="end">${amount}</text>`);
     }
     for (const t of lay.tiles) {
-      let cls = t.dir ? "dir" : "mod", glow = "";
-      if (testsOn) {
-        if (t.dir) { if (dirFails(t)) cls += " fail"; }
-        else if (D.tests[t.path] && D.tests[t.path][0] !== "skip") cls += " " + D.tests[t.path][0];
+      let cls = t.dir ? "dir" : "mod", glow = "", extra = "", wrapA = null;
+      if (repoOn) {
+        if (units.has(t.top)) { cls = "mod unit"; wrapA = D.treeUrl + t.top; }
+        else if (!t.dir) {
+          const r = repoInfo.get(t.path);
+          if (r) cls += ` k${r.kind}${heavy(r) ? " heavy" : ""}`;
+        }
+      } else if (view.layer === "tests") {
+        if (testsOn) {
+          if (t.dir) { if (dirFails(t)) cls += " fail"; }
+          else if (D.tests[t.path] && D.tests[t.path][0] !== "skip") cls += " " + D.tests[t.path][0];
+        }
+        const tg = !t.dir && RL.targets[t.path];
+        if (tg) {
+          const zi = zoneIndex(tg);
+          extra = ` data-target="${esc(tg)}"`;
+          if (zi >= 0) glow = `<rect class="stripe" x="${t.x.toFixed(1)}" y="${t.y.toFixed(1)}" width="${Math.min(3, t.w / 2).toFixed(1)}" height="${t.h.toFixed(1)}" fill="var(--zc${zi % 6})"/>`;
+        }
       } else if (!t.dir) {
         const i = pathIdx.get(t.path), h = i == null ? 0 : C.heat(k - C.lastTouch(touches[i], k), tk);
         if (h > 0.04) glow = `<rect class="glow" x="${t.x.toFixed(1)}" y="${t.y.toFixed(1)}" width="${t.w.toFixed(1)}" height="${t.h.toFixed(1)}" rx="1" fill-opacity="${(0.12 + 0.8 * h).toFixed(2)}"/>`;
       }
-      const tipText = t.dir ? `${t.path}/\n${num(t.lines)} lines` : fileTip(t);
-      out.push(`<rect class="tile ${cls} d${Math.min(t.depth, 3)}" x="${t.x.toFixed(1)}" y="${t.y.toFixed(1)}" width="${t.w.toFixed(1)}" ` +
-        `height="${t.h.toFixed(1)}" rx="${t.dir ? 2 : 1}" data-tip="${esc(tipText)}"/>` + glow);
-      const fs = t.dir && t.depth === 1 ? 11 : t.dir ? 10 : 9;
+      let tipText = repoOn ? repoTip(t) : t.dir ? `${t.path}/\n${num(t.lines)} lines` : fileTip(t);
+      if (view.layer === "tests" && !t.dir && RL.targets[t.path]) tipText += `\nexercises ${RL.targets[t.path]}/`;
+      const rect = `<rect class="tile ${cls} d${Math.min(t.depth, 3)}" x="${t.x.toFixed(1)}" y="${t.y.toFixed(1)}" width="${t.w.toFixed(1)}" ` +
+        `height="${t.h.toFixed(1)}" rx="${t.dir ? 2 : 1}" data-top="${esc(t.top)}"${extra} data-tip="${esc(tipText)}"/>`;
+      out.push(wrapA ? `<a href="${esc(wrapA)}" target="_blank" rel="noopener">${rect}</a>` : rect, glow);
+      const isUnit = cls.includes("unit"), fs = (t.dir && t.depth === 1) || isUnit ? 11 : t.dir ? 10 : 9;
       if (t.w > t.name.length * fs * 0.6 + 6 && t.h > fs + 4)
-        out.push(`<text class="tl ${t.dir ? "dir" : "mod"}" x="${(t.x + 3).toFixed(1)}" y="${(t.y + fs + 1).toFixed(1)}" style="font-size:${fs}px">${esc(t.name)}</text>`);
+        out.push(`<text class="tl ${isUnit ? "unit" : t.dir ? "dir" : "mod"}" x="${(t.x + 3).toFixed(1)}" y="${(t.y + fs + 1).toFixed(1)}" style="font-size:${fs}px">${esc(t.name)}</text>`);
     }
     for (const [box, items] of groups) {
       const b = C.dotBox(lay, box, items.length, step), per = Math.max(Math.floor((b.w - 14 * view.dot) / step), 1);
@@ -162,15 +215,31 @@
     for (const a of ["x", "y", "width", "height", "rx"]) hl.setAttribute(a, el.getAttribute(a) || 0);
     el.parentNode.appendChild(hl);
   }
-  function hide() { tip.hidden = true; hl.remove(); hovered = null; }
-  function show(el, e) { hovered = el; tip.textContent = el.getAttribute("data-tip"); tip.hidden = false; placeTip(e); mark(el); }
+  let matched = [];
+  function unmatch() { for (const m of matched) m.classList.remove("match"); matched = []; }
+  function matchTests(el) {
+    unmatch();
+    const top = el.getAttribute && el.getAttribute("data-top");
+    if (view.layer !== "tests" || !top || el.hasAttribute("data-target")) return;
+    for (const t of svg.querySelectorAll("[data-target]")) {
+      const g = t.getAttribute("data-target");
+      if (g === top || g.startsWith(top + "/") || top.startsWith(g + "/")) { t.classList.add("match"); matched.push(t); }
+    }
+    if (matched.length) {
+      const names = matched.map((m) => m.getAttribute("data-top").split("/").pop()).sort();
+      tip.textContent += `\n${matched.length} test files exercise it (outlined in tests/):\n` +
+        names.slice(0, 6).join(", ") + (names.length > 6 ? ` +${names.length - 6} more` : "");
+    }
+  }
+  function hide() { tip.hidden = true; hl.remove(); hovered = null; unmatch(); }
+  function show(el, e) { hovered = el; tip.textContent = el.getAttribute("data-tip"); tip.hidden = false; matchTests(el); placeTip(e); mark(el); }
   svg.addEventListener("pointerover", (e) => { if (e.pointerType !== "mouse") return; const el = e.target.closest("[data-tip]"); el ? show(el, e) : hide(); });
   svg.addEventListener("pointermove", (e) => { if (e.pointerType === "mouse" && !tip.hidden) placeTip(e); });
   svg.addEventListener("pointerout", (e) => { if (e.pointerType === "mouse" && !svg.contains(e.relatedTarget)) hide(); });
   svg.addEventListener("pointerdown", (e) => {
     if (e.pointerType === "mouse") return;
     const el = e.target.closest("[data-tip]");
-    el && !el.closest("a") ? show(el, e) : hide();
+    el && !(el.closest("a") && !el.closest("a").querySelector("rect.unit")) ? show(el, e) : hide();
   });
   document.addEventListener("pointerdown", (e) => { if (!svg.contains(e.target) && e.target !== tl && !tl.contains(e.target)) hide(); });
 
@@ -232,6 +301,7 @@
     const whole = view.range[0] === 0 && view.range[1] === N - 1;
     tl.setPointerCapture(e.pointerId);
     pause();
+    toActivity();
     if (Math.abs(x - xp) <= 9) drag = { kind: "head" };
     else if (!whole && Math.abs(x - xa) <= 7) drag = { kind: "edge", which: 0 };
     else if (!whole && Math.abs(x - xb) <= 7) drag = { kind: "edge", which: 1 };
@@ -283,6 +353,7 @@
     requestAnimationFrame(frame);
   }
   function play() {
+    toActivity();
     if (view.cursor < view.range[0] || view.cursor >= view.range[1]) view.cursor = view.range[0];
     view.playing = true; carry = 0; last = performance.now();
     $("play").innerHTML = PAUSE; $("play").setAttribute("aria-label", "Pause");
@@ -294,7 +365,7 @@
     view.playing = false;
     $("play").innerHTML = PLAY; $("play").setAttribute("aria-label", "Play");
   }
-  function step(dk) { pause(); view.cursor = Math.max(0, Math.min(N - 1, view.cursor + dk)); draw(); }
+  function step(dk) { toActivity(); pause(); view.cursor = Math.max(0, Math.min(N - 1, view.cursor + dk)); draw(); }
 
   // ---- controls ----
   $("play").addEventListener("click", () => (view.playing ? pause() : play()));
@@ -305,15 +376,21 @@
   $("done").addEventListener("change", (e) => { view.done = e.target.checked; store.set("done", view.done); draw(); });
   $("dot").value = String(view.dot);
   $("dot").addEventListener("input", (e) => { view.dot = +e.target.value; store.set("dot", view.dot); draw(); });
+  const snapshot = () => view.layer !== "activity";
+  function toActivity() { if (snapshot()) setLayer("activity"); }
   function setLayer(l) {
     view.layer = l; store.set("layer", l);
+    if (l !== "activity") { pause(); view.cursor = N - 1; }
     $("layer-activity").setAttribute("aria-pressed", String(l === "activity"));
     $("layer-tests").setAttribute("aria-pressed", String(l === "tests"));
+    $("layer-repo").setAttribute("aria-pressed", String(l === "repo"));
     draw();
   }
   $("layer-activity").addEventListener("click", () => setLayer("activity"));
   $("layer-tests").addEventListener("click", () => setLayer("tests"));
-  if (!hasTests) { $("layer-tests").disabled = true; $("layer-tests").title = "No test reports for this repo"; }
+  $("layer-repo").addEventListener("click", () => setLayer("repo"));
+  if (!RL.files.length) $("layer-repo").disabled = true;
+  if (!hasTests && !Object.keys(RL.targets).length) { $("layer-tests").disabled = true; $("layer-tests").title = "No test reports for this repo"; }
   document.addEventListener("keydown", (e) => {
     if (e.target.closest("input,select,button,textarea,a") && e.target !== tl) return;
     if (e.key === " ") { e.preventDefault(); view.playing ? pause() : play(); }

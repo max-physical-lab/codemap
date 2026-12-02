@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import json
 import os
 import subprocess
@@ -15,7 +16,10 @@ from .history import read as read_history
 from .place import Index, issue_paths
 from .render import Meta, render
 from .results import load as load_results
+from .kinds import KINDS, MEDIA, kind
+from .scan import files_meta
 from .scan import tracked as tracked_files
+from .targets import targets
 
 
 def _label_names(issue: dict) -> list[str]:
@@ -45,6 +49,29 @@ def issues_data(raw: list[dict], idx: Index) -> list[dict]:
                     "d": i.get("state_reason") == "completed",
                     "p": issue_paths(f"{i.get('title', '')}\n{i.get('body') or ''}", idx)})
     return sorted(out, key=lambda d: d["n"])
+
+
+def repo_data(repo: Path, cfg: config_mod.Config, files: tuple[str, ...]) -> dict:
+    """The repo layer: every tracked file at HEAD (bytes, kind, binary), the folders drawn as one tile, the band for files
+    outside the zones, and the code folder each test file imports most."""
+    meta = files_meta(repo)
+    rows = [[p, m.bytes, KINDS.index(kind(p, cfg.extensions)), int(m.binary)] for p, m in sorted(meta.items())]
+    dirs = Index.of(files).dirs
+    unit_dirs = sorted(d for d in dirs if any(fnmatch.fnmatchcase(d, u) and d.count("/") == u.count("/") for u in cfg.units))
+    units = []
+    for d in unit_dirs:
+        inside = [r for r in rows if r[0].startswith(d + "/")]
+        units.append({"path": d, "files": len(inside), "bytes": sum(r[1] for r in inside),
+                      "readme": any(r[0].rsplit("/", 1)[-1].lower().startswith("readme") for r in inside),
+                      "plots": [r[0][len(d) + 1:] for r in inside if "." + r[0].rsplit(".", 1)[-1].lower() in MEDIA][:12]})
+    tests = [r[0] for r in rows if KINDS[r[2]] == "test" and r[0].endswith((".py", ".js", ".mjs", ".cjs", ".ts"))]
+    return {"files": rows, "units": units, "outside": config_mod.outside(cfg, list(files)),
+            "targets": targets(repo, tests, frozenset(files))}
+
+
+def _full_sha(repo: Path) -> str:
+    out = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, text=True)
+    return out.stdout.strip() or "HEAD"
 
 
 def _sha(repo: Path) -> str:
@@ -86,7 +113,8 @@ def main(argv: list[str] | None = None) -> int:
     data = {"paths": hist.paths,
             "commits": [[c.time, c.sha, c.subject, [x for pair in c.deltas for x in pair]] for c in hist.commits],
             "zones": [{"id": z.id, "caption": z.caption, "paths": list(z.paths), "exclude": list(z.exclude)} for z in cfg.zones],
-            "issues": issues_data(raw, idx), "tests": tests, "commitUrl": f"https://github.com/{repo_name}/commit/"}
+            "issues": issues_data(raw, idx), "tests": tests, "commitUrl": f"https://github.com/{repo_name}/commit/",
+            "treeUrl": f"https://github.com/{repo_name}/tree/{_full_sha(args.repo)}/", "repoLayer": repo_data(args.repo, cfg, files)}
     if not data["commits"]:
         print("codemap: error: no commits in the checkout's history", file=sys.stderr)
         return 2

@@ -33,32 +33,47 @@ body{{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 var(--sans);
 button,select,input{{font:inherit;color:inherit}}
 button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{{outline:2px solid var(--accent);outline-offset:2px;border-radius:3px}}
 .top{{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--bg);border-bottom:1px solid var(--rule);
-padding-block:14px 10px;padding-left:{SIDE};padding-right:{SIDE_R};display:flex;flex-wrap:wrap;align-items:center;gap:10px 28px}}
+padding-left:{SIDE};padding-right:{SIDE_R}}}
 body::before{{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--bg)}}
+.mast{{display:flex;align-items:flex-end;justify-content:space-between;gap:12px 32px;flex-wrap:wrap;padding-block:16px 12px}}
 .brand{{display:flex;align-items:baseline;gap:14px;min-width:0}}
-.brand h1{{margin:0;font:600 22px/1 var(--serif);letter-spacing:-.01em}}
+.brand h1{{margin:0;font:600 26px/1 var(--serif);letter-spacing:-.015em}}
 .brand select{{appearance:none;-webkit-appearance:none;background:transparent;border:0;border-bottom:1px solid var(--rule);
-padding:2px 18px 2px 0;color:var(--ink2);font-size:14px;cursor:pointer;max-width:60vw;text-overflow:ellipsis;
+padding:2px 18px 3px 0;color:var(--ink2);font-size:14px;cursor:pointer;max-width:60vw;text-overflow:ellipsis;
 background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);
 background-position:calc(100% - 7px) 55%,calc(100% - 3px) 55%;background-size:4px 4px;background-repeat:no-repeat}}
-.tools{{display:flex;flex-wrap:wrap;align-items:center;gap:8px 22px;font-size:13px;color:var(--ink2)}}
-.label{{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}}
-.seg{{display:inline-flex;border:1px solid var(--rule);border-radius:6px;overflow:hidden}}
-.seg button{{border:0;background:transparent;padding:4px 12px;cursor:pointer;color:var(--ink2)}}
+.figs{{display:flex;font-variant-numeric:tabular-nums}}
+.fig{{display:grid;align-content:start;row-gap:3px;padding-left:22px;margin-left:22px;border-left:1px solid var(--rule);min-width:0}}
+.fig:first-child{{border-left:0;margin-left:0;padding-left:0}}
+.fig .n{{font:600 26px/1 var(--serif);color:var(--ink)}}
+.fig .n.bad{{color:var(--fail)}}
+.fig .d{{font-size:12px;color:var(--muted);display:flex;flex-wrap:wrap;gap:2px 10px;white-space:nowrap}}
+.fig .d i{{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:4px;vertical-align:1px}}
+.fig .d i.ring{{background:transparent;border:1.5px solid var(--ink2);width:5px;height:5px}}
+.label{{font-size:10.5px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}}
+.bar{{display:flex;align-items:center;gap:10px 28px;flex-wrap:wrap;padding-block:10px;border-top:1px solid var(--rule);font-size:13px;color:var(--ink2)}}
+.grp{{display:flex;align-items:center;gap:10px;flex-wrap:wrap}}
+.grp.end{{margin-left:auto;gap:10px 18px}}
+.seg{{display:inline-flex;height:30px;border:1px solid var(--rule);border-radius:7px;overflow:hidden}}
+.seg button{{border:0;background:transparent;padding:0 13px;cursor:pointer;color:var(--ink2);font-size:13px}}
 .seg button+button{{border-left:1px solid var(--rule)}}
 .seg button[aria-pressed="true"]{{background:var(--ink);color:var(--bg)}}
-.seg button:disabled{{color:var(--muted);cursor:default;opacity:.5}}
-.tools label{{display:inline-flex;align-items:center;gap:8px;cursor:pointer}}
-.tools input[type=checkbox],.tools input[type=range]{{accent-color:var(--ink);margin:0}}
-.tools input[type=range]{{width:96px}}
-.stats{{margin-left:auto;display:flex;gap:18px;align-items:baseline;font-variant-numeric:tabular-nums;font-size:13px;color:var(--ink2)}}
-.stats b{{font-weight:600;color:var(--ink)}}
-.stats i{{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:1px}}
-.stats .bad b{{color:var(--fail)}}
-.stats i.ring{{background:transparent;border:1.6px solid var(--ink2);width:6px;height:6px}}
-.legend{{margin:0;padding-block:8px 0;padding-left:{SIDE};padding-right:{SIDE_R};font-size:12px;color:var(--muted);display:flex;flex-wrap:wrap;gap:4px 18px;align-items:center}}
+.seg button:disabled{{color:var(--muted);cursor:default;opacity:.45}}
+.hbtn{{display:inline-flex;align-items:center;gap:7px;height:30px;border:1px solid var(--rule);border-radius:7px;background:transparent;
+padding:0 13px;cursor:pointer;color:var(--ink2);font-size:13px}}
+.hbtn svg{{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.6}}
+.hbtn[aria-pressed="true"]{{background:var(--accent);border-color:var(--accent);color:#fff}}
+.opt{{display:inline-flex;align-items:center;gap:8px;height:30px;cursor:pointer;white-space:nowrap}}
+.opt input[type=checkbox]{{appearance:none;-webkit-appearance:none;width:28px;height:16px;border-radius:999px;background:var(--rule);
+position:relative;margin:0;cursor:pointer;transition:background .15s}}
+.opt input[type=checkbox]::after{{content:"";position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:var(--bg);
+box-shadow:0 1px 2px rgba(0,0,0,.25);transition:transform .15s}}
+.opt input[type=checkbox]:checked{{background:var(--ink)}}
+.opt input[type=checkbox]:checked::after{{transform:translateX(12px)}}
+.opt input[type=range]{{width:88px;accent-color:var(--ink);margin:0}}
+@media (prefers-reduced-motion:reduce){{.opt input,.opt input::after{{transition:none}}}}
+.legend{{margin:0;padding-block:0 10px;font-size:12px;color:var(--muted);display:flex;flex-wrap:wrap;gap:4px 18px;align-items:center}}
 .legend i{{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;vertical-align:-1px}}
-.legend i.ring{{border:1.6px solid var(--ink2);width:7px;height:7px}}
 .legend b{{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}}
 .legend b.out{{background:transparent;border:1.8px solid var(--fail);width:8px;height:8px}}
 .legend .ramp{{width:56px;height:8px;border-radius:2px;background:linear-gradient(90deg,var(--cell),var(--accent));display:inline-block;vertical-align:0;margin:0 6px}}
@@ -134,13 +149,10 @@ padding:10px 12px;font:12.5px/1.4 var(--sans);width:max-content;max-width:min(34
 #tip .tag.bad,#tip .tag.high{{border-color:var(--fail);color:var(--fail)}}#tip .tag.mid{{border-color:var(--mid);color:var(--mid)}}
 #tip .tag.link{{border-color:var(--accent);color:var(--accent)}}
 #tip .tc-l{{margin-top:8px;padding-top:7px;border-top:1px solid var(--rule);font-size:11.5px;color:var(--ink2);overflow-wrap:anywhere}}
-.hbtn{{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--rule);border-radius:6px;background:transparent;padding:4px 12px;cursor:pointer;color:var(--ink2)}}
-.hbtn svg{{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.6}}
-.hbtn[aria-pressed="true"]{{background:var(--accent);border-color:var(--accent);color:#fff}}
 .sub .exit{{border:1px solid var(--rule)!important;border-radius:6px;padding:2px 10px!important;color:var(--ink)!important}}
 .sub .rng{{white-space:nowrap}}
-@media (max-width:640px){{.top{{position:static;gap:8px 16px}}.stats{{margin-left:0;width:100%;flex-wrap:wrap;gap:4px 14px}}
-.sub .hint{{flex:1 1 0;visibility:hidden}}.at time{{display:none}}.legend{{font-size:11px}}}}
+@media (max-width:720px){{.top{{position:static}}.mast{{align-items:flex-start;flex-direction:column}}.figs{{width:100%}}
+.fig{{flex:1 1 0}}.grp.end{{margin-left:0}}.sub .hint{{flex:1 1 0;visibility:hidden}}.at time{{display:none}}.legend{{font-size:11px}}}}
 """
 
 
@@ -185,16 +197,20 @@ def render(data: dict, meta: Meta) -> str:
 <style>{CSS}</style></head>
 <body>
 <header class="top">
+<div class="mast">
 <div class="brand"><h1>Codemap</h1>{_menu(meta)}</div>
-<div class="tools">
-<span class="seg" role="group" aria-label="Map layer"><button type="button" id="layer-activity" aria-pressed="true">Activity</button><button type="button" id="layer-tests" aria-pressed="false">Tests</button><button type="button" id="layer-repo" aria-pressed="false">Repo</button></span>
-<button type="button" class="hbtn" id="history" aria-pressed="false"><svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.6"/><path d="M7 3.8V7l2.2 1.6"/></svg>History</button>
-<label><input type="checkbox" id="done"> Completed issues</label>
-<label>Dot size <input type="range" id="dot" min="0.5" max="2.5" step="0.1" aria-label="Dot size"></label>
+<div class="figs" id="stats"></div>
 </div>
-<div class="stats" id="stats"></div>
-</header>
+<div class="bar">
+<div class="grp"><span class="label">Layer</span>
+<span class="seg" role="group" aria-label="Map layer"><button type="button" id="layer-activity" aria-pressed="true">Activity</button><button type="button" id="layer-tests" aria-pressed="false">Tests</button><button type="button" id="layer-repo" aria-pressed="false">Repo</button></span>
+<button type="button" class="hbtn" id="history" aria-pressed="false"><svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.6"/><path d="M7 3.8V7l2.2 1.6"/></svg>History</button></div>
+<div class="grp end"><span class="label">Display</span>
+<label class="opt"><input type="checkbox" id="done"> Completed issues</label>
+<label class="opt">Dot size <input type="range" id="dot" min="0.5" max="2.5" step="0.1" aria-label="Dot size"></label></div>
+</div>
 <p class="legend" id="legend"></p>
+</header>
 <main class="wrap"><svg class="arch" id="map" role="img" aria-label="Code map of {escape(meta.repo, quote=True)} at the playhead: zones in flow
 order, folders and files as tiles sized by lines of code, one numbered dot per issue"></svg></main>
 <footer class="dock" id="dock" hidden>

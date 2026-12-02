@@ -78,15 +78,14 @@
     const open = C.issuesAt(D.issues, Infinity, 0, false); // the present: issues opened after the newest commit count too
     const by = Object.fromEntries(SEV.map((s) => [s, 0]));
     for (const e of open) by[sevOf(e.issue.s)]++;
-    let html = `<span><b>${open.length}</b> open issues</span>` + SEV.map((s) => `<span><i style="background:var(--${s})"></i>${by[s]} ${s}</span>`).join("");
-    if (view.done) {
-      const doneN = D.issues.filter((i) => i.c != null && i.d).length;
-      html += `<span><i class="ring"></i>${doneN} completed</span>`;
-    }
+    const split = SEV.map((s) => `<span><i style="background:var(--${s})"></i>${by[s]} ${s}</span>`).join("") +
+      (view.done ? `<span><i class="ring"></i>${D.issues.filter((i) => i.c != null && i.d).length} completed</span>` : "");
+    let html = `<div class="fig"><span class="label">Open issues</span><span class="n">${open.length}</span><span class="d">${split}</span></div>`;
     if (hasTests) {
       let f = 0, p = 0;
       for (const r of Object.values(D.tests)) { p += r[1]; f += r[2]; }
-      html += `<span class="${f ? "bad" : ""}">tests <b>${num(f)}</b> failing · ${num(p)} passing</span>`;
+      html += `<div class="fig"><span class="label">Failing tests</span><span class="n${f ? " bad" : ""}">${num(f)}</span>` +
+        `<span class="d"><span>of ${num(f + p)} run</span></span></div>`;
     }
     $("stats").innerHTML = html;
   }
@@ -160,13 +159,14 @@
     const lay = repoOn ? C.layout(repoSizes, repoZones, null) : C.layout(C.linesMap(D.paths, state.lines), D.zones, rank);
     const now = view.history ? T[view.cursor] : Infinity, latest = view.cursor === N - 1, testsOn = testsLayer && latest && hasTests;
     const r = 9.5 * view.dot, step = 21 * view.dot, k = view.cursor, tk = tau();
-    const groups = new Map(), across = [];
+    const items = [], across = [], byN = new Map();
     for (const e of C.issuesAt(D.issues, now, view.history ? T[view.range[0]] : 0, view.done)) {
       const tg = C.target(lay, zones, e.issue.p);
-      if (!tg) { across.push(e); continue; }
-      if (!groups.has(tg.box)) groups.set(tg.box, []);
-      groups.get(tg.box).push(e);
+      byN.set(e.issue.n, e);
+      if (tg) items.push({ box: tg.box, id: e.issue.n }); else across.push(e);
     }
+    const spots = C.placeDots(lay, items, r, step + 1);
+    for (const it of items) if (!spots.has(it.id)) across.push(byN.get(it.id)); // no room anywhere on its chain
     const W = lay.width, perRow = Math.max(Math.floor((W - 140) / (step + 2)), 1);
     const head = across.length ? 14 + (step + 2) * Math.ceil(across.length / perRow) : 4;
     const out = [`<g transform="translate(0,${head.toFixed(1)})">`];
@@ -214,12 +214,7 @@
       if (t.w > t.name.length * fs * 0.6 + 6 && t.h > fs + 4)
         out.push(`<text class="tl ${isUnit ? "unit" : t.dir ? "dir" : "mod"}" x="${(t.x + 3).toFixed(1)}" y="${(t.y + fs + 1).toFixed(1)}" style="font-size:${fs}px">${esc(t.name)}</text>`);
     }
-    for (const [box, items] of groups) {
-      const b = C.dotBox(lay, box, items.length, step), per = Math.max(Math.floor((b.w - 14 * view.dot) / step), 1);
-      const y0 = b.top === undefined ? b.y + 30 : b.y + 11 * view.dot;
-      items.sort((a, c) => a.issue.n - c.issue.n).forEach((e, j) =>
-        out.push(dotSvg(e, b.x + b.w - 12 * view.dot - (j % per) * step, y0 + Math.floor(j / per) * step, r)));
-    }
+    for (const [n, p] of spots) out.push(dotSvg(byN.get(n), p.x, p.y, r));
     out.push("</g>");
     if (across.length) {
       out.push(`<text class="across" x="16" y="${(8 + step / 2 + 3.5).toFixed(1)}">ACROSS ZONES</text>`);

@@ -52,15 +52,6 @@ test("a dot goes to the innermost tile holding all its paths, a collapsed folder
   assert.equal(C.target(lay, zones, []), null);
 });
 
-test("dots of a narrow tile move out to a box that holds them", () => {
-  const lay = C.layout(new Map([["a/big.py", 20000], ["a/tiny.py", 150], ["b/p.js", 4000]]), [{ id: "o", paths: ["a", "b"], exclude: [] }], null);
-  const tiny = lay.tiles.find((t) => t.path === "a/tiny.py");
-  assert.ok(!C.fits(tiny, 1, 21));
-  const box = C.dotBox(lay, tiny, 1, 21);
-  assert.equal(box.path, "a");
-  assert.ok(C.fits(box, 1, 21));
-});
-
 test("issues at a moment: open ones, and with `done` the ones completed in the range", () => {
   const issues = [{ n: 1, o: 10, c: null, d: false }, { n: 2, o: 10, c: 20, d: true }, { n: 3, o: 10, c: 20, d: false },
     { n: 4, o: 30, c: null, d: false }, { n: 5, o: 1, c: 5, d: true }];
@@ -81,4 +72,26 @@ test("activity: the last touch at or before a commit, and totals over the replay
   assert.deepEqual([...C.totals(commits)], [7, 7, 5]);
   assert.equal(C.heat(0, 10), 1);
   assert.ok(C.heat(30, 10) < 0.06 && C.heat(-1, 10) === 0);
+});
+
+test("dots never overlap, stay inside a box on their target's chain, and sit near their own tile", () => {
+  const files = new Map([["a/big.py", 20000], ["a/tiny.py", 150], ["a/t2.py", 160], ["b/p.js", 4000], ["b/q.js", 300]]);
+  const zones = [{ id: "o", paths: ["a", "b"], exclude: [] }];
+  const lay = C.layout(files, zones, null);
+  const tile = (p) => lay.tiles.find((t) => t.path === p);
+  const items = [];
+  for (let i = 0; i < 12; i++) items.push({ box: tile("a/tiny.py"), id: i });
+  for (let i = 12; i < 18; i++) items.push({ box: tile("a/t2.py"), id: i });
+  for (let i = 18; i < 22; i++) items.push({ box: tile("b/q.js"), id: i });
+  const r = 9.5, step = 22, spots = C.placeDots(lay, items, r, step);
+  assert.equal(spots.size, items.length);
+  const pts = [...spots.values()];
+  for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++)
+    assert.ok(Math.hypot(pts[i].x - pts[j].x, pts[i].y - pts[j].y) >= step * 0.97, "two dots overlap");
+  for (const p of pts) {
+    const b = p.box;
+    assert.ok(p.x - r >= b.x - 1e-6 && p.x + r <= b.x + b.w + 1e-6 && p.y - r >= b.y - 1e-6 && p.y + r <= b.y + b.h + 1e-6, "dot leaves its box");
+  }
+  // a tiny tile's dots go to its folder, the one holding it, not across the map
+  for (let i = 0; i < 12; i++) assert.ok(["a/tiny.py", "a"].includes(spots.get(i).box.path) || spots.get(i).box.top === undefined);
 });

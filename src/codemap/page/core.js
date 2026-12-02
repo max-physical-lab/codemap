@@ -155,18 +155,38 @@
     }
     return null;
   }
-  // The innermost box from `box` outward (its parent tiles, then its band) that holds n dots `step` apart inside its edges.
-  function fits(b, n, step) {
-    const per = Math.floor((b.w - 14 * step / 21) / step);
-    return per >= 1 && b.h >= 11 * step / 21 + Math.ceil(n / per) * step - step / 2;
-  }
-  function dotBox(lay, box, n, step) {
-    if (fits(box, n, step)) return box;
-    if (box.top === undefined) return box; // a band
-    const outer = lay.tiles.filter((t) => t !== box && under(box.top, t.top)).sort((a, b) => b.depth - a.depth);
-    for (const t of outer) if (fits(t, n, step)) return t;
+  // ---- dot layout: every dot inside a box on its target's chain, no two closer than one step, each as near its target as it can be
+  // items: [{box, id}] (box = a tile or a band from target()). Returns Map id -> {x, y, box}; ids that fit nowhere are absent.
+  function chainOf(lay, box) {
+    if (box.top === undefined) return [box];
+    const up = lay.tiles.filter((t) => t !== box && under(box.top, t.top)).sort((a, b) => b.depth - a.depth);
     const band = lay.bands.find((b) => box.y >= b.y && box.y <= b.y + b.h);
-    return band || box;
+    return [box, ...up, ...(band ? [band] : [])];
+  }
+  function placeDots(lay, items, r, step) {
+    const placed = [], out = new Map(), gap = step * 0.98;
+    const free = (x, y) => placed.every((p) => (p.x - x) ** 2 + (p.y - y) ** 2 >= gap * gap);
+    // the most constrained first: small targets, then by id
+    const order = items.slice().sort((a, b) => a.box.w * a.box.h - b.box.w * b.box.h || (a.id < b.id ? -1 : 1));
+    for (const it of order) {
+      const tx = it.box.x + it.box.w, ty = it.box.y; // aim: the target's top-right corner
+      let best = null;
+      for (const b of chainOf(lay, it.box)) {
+        const isBand = b.top === undefined, top = isBand ? 26 : 1.5;
+        const x0 = b.x + b.w - r - 2, y0 = b.y + top + r;
+        const cols = Math.floor((b.w - 2 * r - 4) / step) + 1, rows = Math.floor((b.h - top - 2 * r - 2) / step) + 1;
+        if (cols < 1 || rows < 1 || b.w < 2 * r + 4) continue;
+        for (let i = 0; i < rows; i++) for (let j = 0; j < cols; j++) {
+          const x = x0 - j * step, y = y0 + i * step;
+          if (!free(x, y)) continue;
+          const d = (x - tx) ** 2 + (y - ty) ** 2;
+          if (!best || d < best.d) best = { x, y, d, box: b };
+        }
+        if (best) break; // the innermost box with room wins; nearest free spot inside it
+      }
+      if (best) { placed.push(best); out.set(it.id, { x: best.x, y: best.y, box: best.box }); }
+    }
+    return out;
   }
 
   // ---- issues at a moment: open ones filled; with `done`, ones completed inside the range stay as rings ----
@@ -200,5 +220,5 @@
   // Glow of a file last touched `age` commits ago: 1 at the touch, fading with time constant tau (commits).
   const heat = (age, tau) => (age < 0 ? 0 : Math.exp(-age / tau));
 
-  globalThis.codemapCore = { zoneOf, touchIndex, lastTouch, totals, heat, makeState, seek, linesMap, tree, collapse, squarify, layout, rankOf, target, dotBox, fits, issuesAt, under };
+  globalThis.codemapCore = { placeDots, zoneOf, touchIndex, lastTouch, totals, heat, makeState, seek, linesMap, tree, collapse, squarify, layout, rankOf, target, issuesAt, under };
 })();

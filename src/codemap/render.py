@@ -33,12 +33,12 @@ class Meta:
 
 
 CSS = """
-:root{--bg:#fbfbfc;--fg:#1d1f23;--muted:#6b7280;--line:#c9ced6;--panel:#ffffff;--tip-bg:#111827;--tip-fg:#f9fafb;
+:root{--bg:#fbfbfc;--fg:#1d1f23;--muted:#6b7280;--line:#c9ced6;--panel:#ffffff;--tip-bg:#111827;--tip-fg:#f9fafb;--hl:#2563eb;
 --high:#d1242f;--mid:#bf8700;--low:#57606a;--z0:#eef4ff;--z1:#f1faf3;--z2:#fff7ec;--z3:#f7f0fb;--z4:#eefaf9;--z5:#fdf2f5}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0d1117;--fg:#e6edf3;--muted:#8b949e;--line:#30363d;
---panel:#161b22;--tip-bg:#e6edf3;--tip-fg:#0d1117;--high:#ff7b72;--mid:#e3b341;--low:#8b949e;--z0:#131d2e;--z1:#122318;
+--panel:#161b22;--tip-bg:#e6edf3;--tip-fg:#0d1117;--hl:#58a6ff;--high:#ff7b72;--mid:#e3b341;--low:#8b949e;--z0:#131d2e;--z1:#122318;
 --z2:#2a200f;--z3:#24172d;--z4:#102a28;--z5:#2c1520;color-scheme:dark}}
-:root[data-theme="dark"]{--bg:#0d1117;--fg:#e6edf3;--muted:#8b949e;--line:#30363d;--panel:#161b22;--tip-bg:#e6edf3;--tip-fg:#0d1117;
+:root[data-theme="dark"]{--bg:#0d1117;--fg:#e6edf3;--muted:#8b949e;--line:#30363d;--panel:#161b22;--tip-bg:#e6edf3;--tip-fg:#0d1117;--hl:#58a6ff;
 --high:#ff7b72;--mid:#e3b341;--low:#8b949e;--z0:#131d2e;--z1:#122318;--z2:#2a200f;--z3:#24172d;--z4:#102a28;--z5:#2c1520;color-scheme:dark}
 body{margin:0;background:var(--bg);color:var(--fg);font:14px system-ui,-apple-system,sans-serif}
 header{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline;padding:10px 16px;font-size:13px;color:var(--muted)}
@@ -51,8 +51,9 @@ svg .frame{fill:none;stroke:var(--line);stroke-dasharray:4 4}
 svg .zone{stroke:var(--line);stroke-width:.8}
 svg .z0{fill:var(--z0)}svg .z1{fill:var(--z1)}svg .z2{fill:var(--z2)}svg .z3{fill:var(--z3)}svg .z4{fill:var(--z4)}svg .z5{fill:var(--z5)}
 svg .tile{stroke-width:.8}
-svg .tile.dir{fill:none;stroke:var(--muted);stroke-opacity:.5}
+svg .tile.dir{fill:transparent;stroke:var(--muted);stroke-opacity:.5}
 svg .tile.mod{fill:var(--panel);stroke:var(--line)}
+svg .tl,svg .cap{pointer-events:none}
 svg .tl{font-family:ui-monospace,Menlo,monospace;fill:var(--muted)}
 svg .tl.dir{fill:var(--fg);font-weight:600}
 svg .cap{font-size:12px;font-weight:600;fill:var(--fg)}
@@ -61,6 +62,7 @@ svg .dot.high{fill:var(--high)}svg .dot.mid{fill:var(--mid)}svg .dot.low{fill:va
 svg .dn{font:600 9px system-ui,sans-serif;fill:#fff;pointer-events:none}
 svg .hit{fill:transparent}
 svg a{cursor:pointer}
+svg .hl{fill:var(--hl);fill-opacity:.14;stroke:var(--hl);stroke-width:2.5;pointer-events:none}
 #tip{position:absolute;pointer-events:none;background:var(--tip-bg);color:var(--tip-fg);padding:4px 8px;border-radius:4px;
 font:12px ui-monospace,Menlo,monospace;max-width:70vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 """
@@ -69,16 +71,19 @@ JS = """
 (function(){
 var svg=document.querySelector('svg.arch'),tip=document.getElementById('tip');
 function place(e){tip.style.left=(e.pageX+12)+'px';tip.style.top=(e.pageY+12)+'px';}
-function show(el,e){tip.textContent=el.getAttribute('data-tip');tip.hidden=false;place(e);}
-svg.addEventListener('pointerover',function(e){if(e.pointerType!=='mouse')return;var el=e.target.closest('[data-tip]');if(el)show(el,e);});
+var hl=document.createElementNS('http://www.w3.org/2000/svg','rect');hl.setAttribute('class','hl');
+function mark(el){if(el.tagName!=='rect'){hl.remove();return;}['x','y','width','height','rx'].forEach(function(a){hl.setAttribute(a,el.getAttribute(a)||0);});el.parentNode.appendChild(hl);}
+function hide(){tip.hidden=true;hl.remove();}
+function show(el,e){tip.textContent=el.getAttribute('data-tip');tip.hidden=false;place(e);mark(el);}
+svg.addEventListener('pointerover',function(e){if(e.pointerType!=='mouse')return;var el=e.target.closest('[data-tip]');if(el)show(el,e);else hide();});
 svg.addEventListener('pointermove',function(e){if(e.pointerType==='mouse'&&!tip.hidden)place(e);});
-svg.addEventListener('pointerout',function(e){if(e.pointerType==='mouse')tip.hidden=true;});
+svg.addEventListener('pointerout',function(e){if(e.pointerType==='mouse'&&!svg.contains(e.relatedTarget))hide();});
 svg.addEventListener('pointerdown',function(e){
   if(e.pointerType==='mouse')return;
   var el=e.target.closest('[data-tip]');
-  if(el&&!el.closest('a')){show(el,e);}else{tip.hidden=true;}
+  if(el&&!el.closest('a')){show(el,e);}else{hide();}
 });
-document.addEventListener('pointerdown',function(e){if(!svg.contains(e.target))tip.hidden=true;});
+document.addEventListener('pointerdown',function(e){if(!svg.contains(e.target))hide();});
 })();
 """
 

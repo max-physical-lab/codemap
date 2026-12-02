@@ -1,0 +1,32 @@
+name: codemap
+description: Render a repo's code map (zones, treemap by lines, open-issue dots) to index.html in the output directory.
+inputs:
+  config:
+    description: codemap.toml path inside the repo; a missing file gives a plain directory map.
+    default: .github/codemap.toml
+  output:
+    description: Directory, relative to the repo root, to write index.html into.
+    default: _site
+runs:
+  using: composite
+  steps:
+    - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+    - name: Fetch open issues
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" \
+          | jq 'flatten' > "$RUNNER_TEMP/codemap-issues.json"
+    - name: Render code map
+      shell: bash
+      env:
+        CM_CONFIG: ${{ inputs.config }}
+        CM_OUTPUT: ${{ inputs.output }}
+        CM_ACTION: ${{ github.action_path }}
+      run: |
+        uv run --project "$CM_ACTION" codemap \
+          --repo "$GITHUB_WORKSPACE" \
+          --issues "$RUNNER_TEMP/codemap-issues.json" \
+          --config "$GITHUB_WORKSPACE/$CM_CONFIG" \
+          --out "$GITHUB_WORKSPACE/$CM_OUTPUT"

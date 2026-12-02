@@ -1,0 +1,23 @@
+[project]
+name = "codemap"
+version = "0.1.0"
+description = "Add your description here"
+authors = [
+    { name = "Max0228", email = "max970228@gmail.com" }
+]
+requires-python = ">=3.13"
+dependencies = [
+    "squarify>=0.4.5",
+]
+
+[project.scripts]
+codemap = "codemap.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.8.23,<0.9.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]

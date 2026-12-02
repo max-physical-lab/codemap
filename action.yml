@@ -1,32 +1,72 @@
 name: codemap
-description: Render a repo's code map (zones, treemap by lines, open-issue dots) to index.html in the output directory.
+description: Render a repo's code map (zones, files by lines replayed over history, issues as dots, test verdicts) to index.html.
 inputs:
   config:
-    description: codemap.toml path inside the repo; a missing file gives a plain directory map.
+    description: codemap.toml path inside the repo (must exist); '' for a plain directory map.
     default: .github/codemap.toml
   output:
     description: Directory, relative to the repo root, to write index.html into.
     default: _site
+  test-workflow:
+    description: Workflow file whose runs upload JUnit XML (e.g. tests.yml); '' for no test layer.
+    default: ""
+  test-artifact:
+    description: Artifact name holding the JUnit XML in each run of test-workflow.
+    default: junit
+  test-days:
+    description: Reports from runs of the last N days merge, newest first per test file.
+    default: "7"
 runs:
   using: composite
   steps:
     - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
-    - name: Fetch open issues
+      with:
+        version: "0.8.23"
+    - name: Fetch issues (open and closed) and the sibling maps
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
       run: |
-        gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" \
-          | jq 'flatten' > "$RUNNER_TEMP/codemap-issues.json"
+        set -euo pipefail
+        gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/issues?state=all&per_page=100" | jq 'flatten' > "$RUNNER_TEMP/codemap-issues.json"
+        # the repo menu: the owner's public repos that carry a codemap config (each publishes its own Pages map)
+        owner=${GITHUB_REPOSITORY%%/*}
+        : > "$RUNNER_TEMP/codemap-sites"
+        for n in $(gh api --paginate "users/$owner/repos?type=owner&per_page=100" --jq '.[] | select(.private | not) | .name'); do
+          gh api "repos/$owner/$n/contents/.github/codemap.toml" --silent 2>/dev/null && echo "$n" >> "$RUNNER_TEMP/codemap-sites" || true
+        done
+    - name: Fetch test reports
+      if: ${{ inputs.test-workflow != '' }}
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        CM_WF: ${{ inputs.test-workflow }}
+        CM_ART: ${{ inputs.test-artifact }}
+        CM_DAYS: ${{ inputs.test-days }}
+      run: |
+        set -euo pipefail
+        dir="$RUNNER_TEMP/codemap-junit"; mkdir -p "$dir"
+        since=$(date -u -d "-$CM_DAYS days" +%Y-%m-%dT%H:%M:%SZ)
+        branch=$(gh api "repos/$GITHUB_REPOSITORY" --jq .default_branch)
+        for id in $(gh run list -R "$GITHUB_REPOSITORY" --workflow "$CM_WF" --branch "$branch" --status completed -L 200 \
+                      --json databaseId,createdAt --jq ".[] | select(.createdAt >= \"$since\") | .databaseId"); do
+          gh run download "$id" -R "$GITHUB_REPOSITORY" -n "$CM_ART" -D "$dir/$id" 2>/dev/null || true  # a run with no report
+        done
+        echo "codemap: $(find "$dir" -name '*.xml' | wc -l) test reports since $since"
     - name: Render code map
       shell: bash
       env:
         CM_CONFIG: ${{ inputs.config }}
         CM_OUTPUT: ${{ inputs.output }}
         CM_ACTION: ${{ github.action_path }}
+        CM_TESTS: ${{ inputs.test-workflow }}
       run: |
-        uv run --project "$CM_ACTION" codemap \
-          --repo "$GITHUB_WORKSPACE" \
-          --issues "$RUNNER_TEMP/codemap-issues.json" \
-          --config "$GITHUB_WORKSPACE/$CM_CONFIG" \
-          --out "$GITHUB_WORKSPACE/$CM_OUTPUT"
+        set -euo pipefail
+        args=(--repo "$GITHUB_WORKSPACE" --issues "$RUNNER_TEMP/codemap-issues.json" --out "$GITHUB_WORKSPACE/$CM_OUTPUT"
+              --sites "$(paste -sd, "$RUNNER_TEMP/codemap-sites")")
+        [ -n "$CM_CONFIG" ] && args+=(--config "$GITHUB_WORKSPACE/$CM_CONFIG")
+        if [ -n "$CM_TESTS" ]; then
+          mapfile -t reports < <(find "$RUNNER_TEMP/codemap-junit" -name '*.xml')
+          args+=(--junit "${reports[@]}")
+        fi
+        uv run --locked --project "$CM_ACTION" codemap "${args[@]}"

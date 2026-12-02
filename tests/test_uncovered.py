@@ -18,3 +18,7 @@ def test_an_excluded_path_no_other_zone_takes_is_reported():
 
 def test_no_zones_means_nothing_is_missing():
     assert uncovered(parse({}), ["anything/x.py"]) == []
+
+
+def test_code_in_another_language_is_reported_and_non_code_is_not():
+    assert uncovered(CFG, ["host/x.py", "newdir/x.ts", "docs/notes.md", "LICENSE"]) == ["newdir"]

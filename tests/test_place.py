@@ -1,55 +1,30 @@
-from codemap.config import Config, Zone
-from codemap.layout import layout
-from codemap.place import ROOT, Index, place
-from codemap.scan import scan
+from codemap.place import Index, issue_paths, resolve
 
-FILES = {
-    "a/x.py": 3000, "a/y.py": 1000, "a/sub/z.py": 2000,
-    "b/p.js": 4000, "b/q.js": 500,
-    "tests/t1.py": 1500, "other/deep/w.py": 800,
-}
-ZONES = Config(zones=(Zone("one", "ONE", ("a", "b")), Zone("two", "TWO", ("tests", "other"))))
+TRACKED = ("a/x.py", "a/y.py", "a/sub/z.py", "b/p.js", "b/q.js", "tests/t1.py", "other/deep/w.py", "docs/d.md")
+IDX = Index.of(TRACKED)
 
 
-def _setup(make_repo):
-    s = scan(make_repo(FILES), Config().extensions)
-    return layout(s, ZONES), Index.of(s.tracked)
+def test_code_beats_tests_which_beat_docs():
+    assert issue_paths("tests/t1.py and a/x.py", IDX) == ["a/x.py"]
+    assert issue_paths("tests/t1.py and docs/d.md", IDX) == ["tests/t1.py"]
+    assert issue_paths("docs/d.md only", IDX) == ["docs/d.md"]
 
 
-def test_single_file(make_repo):
-    lay, idx = _setup(make_repo)
-    assert place("bug in a/x.py", lay, idx) == "a/x.py"
+def test_unknown_path_gives_nothing():
+    assert issue_paths("no file mentioned here", IDX) == []
+    assert issue_paths("see nothing/at/all.py", IDX) == []
 
 
-def test_two_files_same_dir(make_repo):
-    lay, idx = _setup(make_repo)
-    assert place("a/x.py and a/y.py disagree", lay, idx) == "a"
+def test_suffix_and_url_resolve():
+    assert resolve("https://github.com/o/r/blob/main/a/sub/z.py#L3", IDX) == {"a/sub/z.py"}
+    assert resolve("z.py is wrong", IDX) == {"a/sub/z.py"}
 
 
-def test_two_zones_go_to_whole_map(make_repo):
-    lay, idx = _setup(make_repo)
-    assert place("a/x.py touches other/deep/w.py", lay, idx) == ROOT
+def test_ambiguous_suffix_uses_lowest_common_dir():
+    assert resolve("w.py: deep/w.py", IDX) == {"other/deep/w.py"}
+    assert resolve("p.js and q.js", IDX) == {"b/p.js", "b/q.js"}
 
 
-def test_tests_only_counts_when_nothing_else(make_repo):
-    lay, idx = _setup(make_repo)
-    assert place("tests/t1.py fails", lay, idx) == "tests/t1.py"
-    assert place("tests/t1.py and a/x.py", lay, idx) == "a/x.py"
-
-
-def test_unknown_path_is_none(make_repo):
-    lay, idx = _setup(make_repo)
-    assert place("no file mentioned here", lay, idx) is None
-    assert place("see nothing/at/all.py", lay, idx) is None
-
-
-def test_suffix_and_url_resolve(make_repo):
-    lay, idx = _setup(make_repo)
-    assert place("https://github.com/o/r/blob/main/a/sub/z.py#L3", lay, idx) == "a/sub/z.py"
-    assert place("z.py is wrong", lay, idx) == "a/sub/z.py"
-
-
-def test_ambiguous_suffix_uses_lowest_common_dir(make_repo):
-    lay, idx = _setup(make_repo)
-    assert place("w.py: deep/w.py", lay, idx) == "other/deep/w.py"
-    assert place("p.js and q.js", lay, idx) == "b"
+def test_a_directory_with_a_trailing_slash_resolves_and_a_bare_word_does_not():
+    assert resolve("everything in a/ is slow", IDX) == {"a"}
+    assert resolve("a word like other is prose", IDX) == set()

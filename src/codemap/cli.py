@@ -1,4 +1,4 @@
-"""codemap --repo <checkout> --issues <issues.json> --config <codemap.toml> --out <dir>"""
+"""codemap --repo <checkout> --issues <issues.json> --config <codemap.toml> [--junit <xml>...] [--sites a,b] --out <dir>"""
 
 from __future__ import annotations
 
@@ -11,10 +11,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import config as config_mod
-from .layout import layout as build_layout
-from .place import Index, place
-from .render import Dot, Meta, render
-from .scan import scan as scan_repo
+from .history import read as read_history
+from .place import Index, issue_paths
+from .render import Meta, render
+from .results import load as load_results
+from .scan import tracked as tracked_files
 
 
 def _label_names(issue: dict) -> list[str]:
@@ -28,9 +29,22 @@ def severity(issue: dict) -> str:
     return "low"
 
 
-def open_issues(raw: list[dict]) -> list[dict]:
-    """Issues only (the REST issues endpoint also lists pull requests) and open ones."""
-    return [i for i in raw if "pull_request" not in i and i.get("state", "open") == "open"]
+def _unix(stamp: str | None) -> int | None:
+    return int(datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()) if stamp else None
+
+
+def issues_data(raw: list[dict], idx: Index) -> list[dict]:
+    """Every issue (the REST endpoint also lists pull requests: dropped) with its life span and the paths that place it.
+    `d`: closed as completed (a ring after it closes); closed any other way, it leaves the map."""
+    out = []
+    for i in raw:
+        if "pull_request" in i:
+            continue
+        out.append({"n": int(i["number"]), "t": i.get("title", ""), "u": i.get("html_url", ""), "s": severity(i),
+                    "o": _unix(i.get("created_at")) or 0, "c": _unix(i.get("closed_at")) if i.get("state") == "closed" else None,
+                    "d": i.get("state_reason") == "completed",
+                    "p": issue_paths(f"{i.get('title', '')}\n{i.get('body') or ''}", idx)})
+    return sorted(out, key=lambda d: d["n"])
 
 
 def _sha(repo: Path) -> str:
@@ -40,34 +54,51 @@ def _sha(repo: Path) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="codemap", description=__doc__)
-    ap.add_argument("--repo", type=Path, default=Path.cwd(), help="checkout to map")
-    ap.add_argument("--issues", type=Path, help="JSON list of GitHub issue objects (open ones are used)")
-    ap.add_argument("--config", type=Path, help="codemap.toml; without zones the map is a plain directory treemap")
+    ap.add_argument("--repo", type=Path, default=Path.cwd(), help="checkout to map (full history: the page replays it)")
+    ap.add_argument("--issues", type=Path, help="JSON list of GitHub issue objects, open and closed")
+    ap.add_argument("--config", type=Path, help="codemap.toml (must exist when given); without zones the map is a plain treemap")
+    ap.add_argument("--junit", type=Path, nargs="*", default=None,
+                    help="JUnit XML reports; each test file shows the newest report that ran it")
+    ap.add_argument("--sites", default="", help="comma-separated repo names of the same owner that publish a code map (the menu)")
     ap.add_argument("--out", type=Path, default=Path("codemap-out"), help="output directory; writes index.html")
     args = ap.parse_args(argv)
 
-    cfg = config_mod.load(args.config)
-    s = scan_repo(args.repo, cfg.extensions)
-    lay = build_layout(s, cfg)
-    for w in lay.warnings:
-        print(f"codemap: warning: {w}", file=sys.stderr)
-
+    try:
+        cfg = config_mod.load(args.config)
+    except FileNotFoundError as e:
+        print(f"codemap: error: {e}", file=sys.stderr)
+        return 2
+    files = tracked_files(args.repo)
+    for z in cfg.zones:
+        for top in z.paths:
+            if not any(f == top or f.startswith(top + "/") for f in files):
+                print(f"codemap: warning: zone {z.id}: {top!r} is not tracked in this repo", file=sys.stderr)
+    hist = read_history(args.repo, cfg.extensions)
+    idx = Index.of(tuple(sorted(set(files) | set(hist.paths))))  # paths that existed once still place old issues
     raw = json.loads(args.issues.read_text(encoding="utf-8")) if args.issues else []
-    idx = Index.of(s.tracked)
-    dots = []
-    for i in open_issues(raw):
-        text = f"{i.get('title', '')}\n{i.get('body') or ''}"
-        dots.append(Dot(int(i["number"]), i.get("title", ""), i.get("html_url", ""), severity(i), place(text, lay, idx)))
+    tests = None
+    if args.junit is not None:
+        res = load_results(sorted(args.junit), frozenset(files), cfg.extensions)
+        tests = {"files": {f: [r.state, r.passed, r.failed, r.skipped, r.when] for f, r in res.files.items()}, "newest": res.newest}
+        print(f"codemap: {res.reports} test reports, {len(res.files)} test files with a verdict", file=sys.stderr)
 
     repo_name = os.environ.get("GITHUB_REPOSITORY") or args.repo.resolve().name
-    meta = Meta(repo_name, _sha(args.repo), datetime.now(timezone.utc).replace(microsecond=0))
+    data = {"paths": hist.paths,
+            "commits": [[c.time, c.sha, c.subject, [x for pair in c.deltas for x in pair]] for c in hist.commits],
+            "zones": [{"id": z.id, "caption": z.caption, "paths": list(z.paths), "exclude": list(z.exclude)} for z in cfg.zones],
+            "issues": issues_data(raw, idx), "tests": tests, "commitUrl": f"https://github.com/{repo_name}/commit/"}
+    if not data["commits"]:
+        print("codemap: error: no commits in the checkout's history", file=sys.stderr)
+        return 2
+    sites = tuple(s for s in args.sites.split(",") if s.strip())
+    meta = Meta(repo_name, _sha(args.repo), datetime.now(timezone.utc).replace(microsecond=0), sites)
     args.out.mkdir(parents=True, exist_ok=True)
-    (args.out / "index.html").write_text(render(lay, dots, meta), encoding="utf-8")
-    missing = config_mod.uncovered(cfg, list(s.lines))
+    (args.out / "index.html").write_text(render(data, meta), encoding="utf-8")
+    missing = config_mod.uncovered(cfg, list(files))
     if missing:  # a new top-level folder no zone lists would silently drop off the map: fail, so the list gets updated
         print(f"codemap: error: code outside every zone (add to a zone in the config): {', '.join(missing)}", file=sys.stderr)
         return 1
-    print(f"codemap: {len(s.lines)} code files, {sum(s.lines.values())} lines, {len(dots)} open issues -> {args.out / 'index.html'}")
+    print(f"codemap: {len(hist.commits)} commits, {len(hist.paths)} code paths, {len(data['issues'])} issues -> {args.out / 'index.html'}")
     return 0
 
 

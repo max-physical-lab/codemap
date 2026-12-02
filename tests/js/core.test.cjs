@@ -1,0 +1,84 @@
+// node --test tests/js: the page's layout, replay and dot placement (src/codemap/page/core.js).
+const test = require("node:test");
+const assert = require("node:assert/strict");
+require("../../src/codemap/page/core.js");
+const C = globalThis.codemapCore;
+
+const FILES = new Map([["a/x.py", 3000], ["a/y.py", 1000], ["a/sub/z.py", 2000], ["b/p.js", 4000], ["b/q.js", 500],
+  ["tests/t1.py", 1500], ["docs/readme.py", 100]]);
+const ZONES = [{ id: "one", caption: "ONE", paths: ["a", "b"], exclude: [] }, { id: "two", caption: "TWO", paths: ["tests"], exclude: [] }];
+const inside = (o, i, e = 1e-6) => i.x >= o.x - e && i.y >= o.y - e && i.x + i.w <= o.x + o.w + e && i.y + i.h <= o.y + o.h + e;
+
+test("tiles nest in their parent and band, and area follows lines", () => {
+  const lay = C.layout(FILES, ZONES, null);
+  const by = Object.fromEntries(lay.tiles.map((t) => [t.path, t]));
+  for (const t of lay.tiles) for (const u of lay.tiles)
+    if (u.path.startsWith(t.path + "/") && u.depth === t.depth + 1) assert.ok(inside(t, u), `${u.path} in ${t.path}`);
+  const ra = (by.a.w * by.a.h) / by.a.lines, rb = (by.b.w * by.b.h) / by.b.lines;
+  assert.ok(Math.abs(ra - rb) / ra < 0.05);
+  assert.equal(by.a.lines, 6000);
+  assert.ok(!by["docs/readme.py"], "a path no zone lists is not drawn");
+  assert.ok(lay.tiles.every((t) => t.w > 0 && t.h > 0));
+});
+
+test("squarify covers its rectangle exactly", () => {
+  const r = C.squarify([6, 6, 4, 3, 2, 2, 1], 0, 0, 60, 40);
+  assert.ok(Math.abs(r.reduce((a, q) => a + q.dx * q.dy, 0) - 2400) < 1e-6);
+});
+
+test("a rank keeps sibling order fixed while sizes change", () => {
+  const rank = new Map([["b", 1], ["a", 2]]);
+  const lay = C.layout(new Map([["a/x.py", 10], ["b/y.py", 1000]]), [{ id: "z", paths: ["a", "b"], exclude: [] }], rank);
+  const a = lay.tiles.find((t) => t.path === "a"), b = lay.tiles.find((t) => t.path === "b");
+  assert.ok(a.x <= b.x && a.y <= b.y, "a (ranked first) is laid out first although it is smaller");
+});
+
+test("seek forward and back gives the same counts as a fresh replay", () => {
+  const commits = [[1, "s1", "", [0, 5, 1, 3]], [2, "s2", "", [0, -2, 2, 7]], [3, "s3", "", [1, -3]]];
+  const s = C.makeState(3);
+  C.seek(s, commits, 2); C.seek(s, commits, 0); C.seek(s, commits, 1);
+  assert.deepEqual([...s.lines], [3, 3, 7]);
+  assert.deepEqual([...C.linesMap(["a", "b", "c"], C.seek(C.makeState(3), commits, 2).lines)], [["a", 3], ["c", 7]]);
+});
+
+test("a dot goes to the innermost tile holding all its paths, a collapsed folder included", () => {
+  const lines = new Map([["o/x.py", 900], ["o/deep/inner/w.py", 500], ["o/deep/inner/v.py", 500], ["p/q.py", 900]]);
+  const zones = [{ id: "z", paths: ["o"], exclude: [] }, { id: "y", paths: ["p"], exclude: [] }];
+  const lay = C.layout(lines, zones, null);
+  assert.equal(C.target(lay, zones, ["o/deep"]).box.path, "o/deep/inner");
+  assert.equal(C.target(lay, zones, ["o/x.py", "o/deep/inner/w.py"]).box.path, "o");
+  assert.equal(C.target(lay, zones, ["o/x.py", "p/q.py"]), null, "two zones: the top row");
+  assert.equal(C.target(lay, zones, ["o/later.py"]).box.path, "o", "a file not there yet sits on its folder");
+  assert.equal(C.target(lay, zones, []), null);
+});
+
+test("dots of a narrow tile move out to a box that holds them", () => {
+  const lay = C.layout(new Map([["a/big.py", 20000], ["a/tiny.py", 150], ["b/p.js", 4000]]), [{ id: "o", paths: ["a", "b"], exclude: [] }], null);
+  const tiny = lay.tiles.find((t) => t.path === "a/tiny.py");
+  assert.ok(!C.fits(tiny, 1, 21));
+  const box = C.dotBox(lay, tiny, 1, 21);
+  assert.equal(box.path, "a");
+  assert.ok(C.fits(box, 1, 21));
+});
+
+test("issues at a moment: open ones, and with `done` the ones completed in the range", () => {
+  const issues = [{ n: 1, o: 10, c: null, d: false }, { n: 2, o: 10, c: 20, d: true }, { n: 3, o: 10, c: 20, d: false },
+    { n: 4, o: 30, c: null, d: false }, { n: 5, o: 1, c: 5, d: true }];
+  const at = (t, from, done) => C.issuesAt(issues, t, from, done).map((e) => `${e.issue.n}${e.state[0]}`).join(" ");
+  assert.equal(at(15, 0, false), "1o 2o 3o");
+  assert.equal(at(25, 0, false), "1o");
+  assert.equal(at(25, 8, true), "1o 2d", "#3 closed as not planned leaves; #5 completed before the range is not shown");
+  assert.equal(at(35, 8, true), "1o 2d 4o");
+});
+
+test("activity: the last touch at or before a commit, and totals over the replay", () => {
+  const commits = [[1, "a", "", [0, 5, 1, 2]], [2, "b", "", [0, 0]], [3, "c", "", [1, -2]]];
+  const idx = C.touchIndex(2, commits);
+  assert.deepEqual(idx, [[0, 1], [0, 2]]);
+  assert.equal(C.lastTouch(idx[0], 2), 1);
+  assert.equal(C.lastTouch(idx[1], 1), 0);
+  assert.equal(C.lastTouch([5], 2), -1);
+  assert.deepEqual([...C.totals(commits)], [7, 7, 5]);
+  assert.equal(C.heat(0, 10), 1);
+  assert.ok(C.heat(30, 10) < 0.06 && C.heat(-1, 10) === 0);
+});

@@ -1,62 +1,51 @@
+import json
+import re
 from datetime import datetime, timezone
 from html.parser import HTMLParser
 
-from codemap.config import Config, Zone
-from codemap.layout import layout
-from codemap.place import ROOT
-from codemap.render import Dot, Meta, render
-from codemap.scan import scan
+from codemap.render import Meta, json_for_script, render
 
-FILES = {"a/x.py": 3000, "a/y.py": 1000, "b/p.js": 4000, "tests/t1.py": 1500}
-ZONES = Config(zones=(Zone("one", "ONE", ("a", "b")), Zone("two", "TWO", ("tests",))))
+DATA = {"paths": ["a/x.py"], "commits": [[1, "abc", "first </script><b>", [0, 3]]], "zones": [],
+        "issues": [{"n": 7, "t": "</script> bug", "u": "https://example.test/7", "s": "high", "o": 1, "c": None, "d": False,
+                    "p": ["a/x.py"]}],
+        "tests": None, "commitUrl": "https://github.com/o/r/commit/"}
+META = Meta("o/r", "abc1234", datetime(2026, 12, 2, 9, 30, tzinfo=timezone.utc), ("other",))
 
 
-class Counter(HTMLParser):
+class Tags(HTMLParser):
     def __init__(self):
         super().__init__()
-        self.tiles = 0
-        self.links = 0
-        self.dots = 0
-        self.stack = []
+        self.scripts, self.depth = [], 0
 
     def handle_starttag(self, tag, attrs):
-        a = dict(attrs)
-        if tag == "rect" and a.get("class", "").startswith("tile "):
-            self.tiles += 1
-        if tag == "a" and a.get("href"):
-            self.links += 1
-        if tag == "circle" and "dot" in a.get("class", "").split():
-            self.dots += 1
-        if tag in ("svg", "div", "html", "body", "header"):
-            self.stack.append(tag)
-
-    def handle_endtag(self, tag):
-        if tag in ("svg", "div", "html", "body", "header"):
-            assert self.stack and self.stack.pop() == tag, f"unbalanced {tag}"
+        if tag == "script":
+            self.scripts.append(dict(attrs))
 
 
-def _meta():
-    return Meta("max-physical-lab/x", "abc1234", datetime(2026, 12, 2, 9, 30, tzinfo=timezone.utc))
-
-
-def test_html_structure(make_repo):
-    lay = layout(scan(make_repo(FILES), Config().extensions), ZONES)
-    dots = [Dot(7, "bug", "https://example.test/i/7", "high", "a/x.py"),
-            Dot(8, "cross", "https://example.test/i/8", "mid", ROOT),
-            Dot(9, "unplaced", "https://example.test/i/9", "low", None)]
-    doc = render(lay, dots, _meta())
-    p = Counter()
+def test_one_page_with_the_data_and_no_external_requests():
+    doc = render(DATA, META)
+    p = Tags()
     p.feed(doc)
-    assert p.stack == [] and doc.startswith("<!doctype html>")
-    assert p.tiles == len(lay.tiles)
-    assert p.links == len(dots)
-    assert p.dots == len(dots)
-    assert "http://" not in doc.replace("http://www.w3.org/2000/svg", "")
-    assert "https://" in doc  # issue links only
-    assert "<script src" not in doc and "<link " not in doc
+    assert len(p.scripts) == 3 and not any("src" in s for s in p.scripts)
+    assert "<link " not in doc and "<title>Codemap · r</title>" in doc and "<h1>Codemap</h1>" in doc
+    raw = re.search(r'<script type="application/json" id="codemap-data">(.*?)</script>', doc, re.S).group(1)
+    page = json.loads(raw)
+    assert page["issues"][0]["t"] == "</script> bug" and page["repo"] == "o/r"
 
 
-def test_no_issues_renders(make_repo):
-    lay = layout(scan(make_repo(FILES), Config().extensions), Config())
-    doc = render(lay, [], _meta())
-    assert "<svg" in doc and "<a " not in doc.split("<svg", 1)[1]
+def test_the_repo_menu_lists_the_sites_and_selects_this_repo():
+    doc = render(DATA, META)
+    assert '<option value="https://o.github.io/other/">other</option>' in doc
+    assert '<option value="https://o.github.io/r/" selected>r</option>' in doc
+
+
+def test_json_cannot_close_its_script_element():
+    assert "</" not in json_for_script({"x": "</script><script>alert(1)</script>"})
+
+
+def test_test_results_reach_the_page_only_when_given():
+    files = {"tests/t.py": ["fail", 1, 2, 0, "2026-12-02T01:00:00+00:00"]}
+    page = lambda doc: json.loads(re.search(r'id="codemap-data">(.*?)</script>', doc, re.S).group(1))
+    with_tests = page(render(dict(DATA, tests={"files": files, "newest": "2026-12-02T01:00:00+00:00"}), META))
+    assert with_tests["tests"] == files and with_tests["testsNewest"].startswith("2026-12-02")
+    assert page(render(DATA, META))["tests"] is None

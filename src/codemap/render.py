@@ -1,186 +1,191 @@
-"""One self-contained HTML page: inline SVG treemap, dots for open issues, no external requests."""
+"""One self-contained HTML page: the data as JSON plus the page's own CSS and JS (layout runs in the browser), no external requests."""
 
 from __future__ import annotations
 
-import math
-from dataclasses import dataclass
+import json
+from dataclasses import dataclass, field
 from datetime import datetime
 from html import escape
+from importlib import resources
 
-from .layout import Layout
-from .place import ROOT
-
-DOT_R = 9.5
-DOT_STEP = 21.0
-ROW_H = 22.0
 SEVERITIES = ("high", "mid", "low")
+# Clean editorial: white ground, ink type, hairline rules, one ink-blue accent; colour only where it means something.
+TOKENS = ("--bg:#ffffff;--ink:#14161a;--ink2:#3d434d;--muted:#6f7682;--rule:#e2e5ea;--cell:#eceef2;--cell2:#f6f7f9;"
+          "--accent:#1d47c8;--tip-bg:#14161a;--tip-fg:#ffffff;--high:#c42b2b;--mid:#b8780f;--low:#7a818c;"
+          "--pass:#2f7d4f;--fail:#c42b2b;--veil:rgba(255,255,255,.72)")
+DARK = ("--bg:#101215;--ink:#eceef1;--ink2:#c3c8d0;--muted:#8d949e;--rule:#2a2e35;--cell:#1f2329;--cell2:#171a1f;"
+        "--accent:#7d9cff;--tip-bg:#eceef1;--tip-fg:#101215;--high:#ff6b62;--mid:#e2a73a;--low:#8d949e;"
+        "--pass:#4fb878;--fail:#ff6b62;--veil:rgba(16,18,21,.72);color-scheme:dark")
+SIDE = "max(20px,env(safe-area-inset-left,0px))"
+SIDE_R = "max(20px,env(safe-area-inset-right,0px))"
 
-
-@dataclass(frozen=True)
-class Dot:
-    number: int
-    title: str
-    url: str
-    severity: str
-    where: str | None  # tile key, ROOT, or None (unplaced -> whole map)
+CSS = f"""
+:root{{{TOKENS};--serif:ui-serif,"New York",Charter,Georgia,serif;--sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,
+"Helvetica Neue",Arial,sans-serif;--mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace}}
+@media (prefers-color-scheme:dark){{:root:not([data-theme="light"]){{{DARK}}}}}
+:root[data-theme="dark"]{{{DARK}}}
+*{{box-sizing:border-box}}
+body{{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 var(--sans);-webkit-font-smoothing:antialiased}}
+button,select,input{{font:inherit;color:inherit}}
+button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{{outline:2px solid var(--accent);outline-offset:2px;border-radius:3px}}
+.top{{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--bg);border-bottom:1px solid var(--rule);
+padding-block:14px 10px;padding-left:{SIDE};padding-right:{SIDE_R};display:flex;flex-wrap:wrap;align-items:center;gap:10px 28px}}
+body::before{{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--bg)}}
+.brand{{display:flex;align-items:baseline;gap:14px;min-width:0}}
+.brand h1{{margin:0;font:600 22px/1 var(--serif);letter-spacing:-.01em}}
+.brand select{{appearance:none;-webkit-appearance:none;background:transparent;border:0;border-bottom:1px solid var(--rule);
+padding:2px 18px 2px 0;color:var(--ink2);font-size:14px;cursor:pointer;max-width:60vw;text-overflow:ellipsis;
+background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);
+background-position:calc(100% - 7px) 55%,calc(100% - 3px) 55%;background-size:4px 4px;background-repeat:no-repeat}}
+.tools{{display:flex;flex-wrap:wrap;align-items:center;gap:8px 22px;font-size:13px;color:var(--ink2)}}
+.label{{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}}
+.seg{{display:inline-flex;border:1px solid var(--rule);border-radius:6px;overflow:hidden}}
+.seg button{{border:0;background:transparent;padding:4px 12px;cursor:pointer;color:var(--ink2)}}
+.seg button+button{{border-left:1px solid var(--rule)}}
+.seg button[aria-pressed="true"]{{background:var(--ink);color:var(--bg)}}
+.seg button:disabled{{color:var(--muted);cursor:default;opacity:.5}}
+.tools label{{display:inline-flex;align-items:center;gap:8px;cursor:pointer}}
+.tools input[type=checkbox],.tools input[type=range]{{accent-color:var(--ink);margin:0}}
+.tools input[type=range]{{width:96px}}
+.stats{{margin-left:auto;display:flex;gap:18px;align-items:baseline;font-variant-numeric:tabular-nums;font-size:13px;color:var(--ink2)}}
+.stats b{{font-weight:600;color:var(--ink)}}
+.stats i{{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:1px}}
+.stats .bad b{{color:var(--fail)}}
+.legend{{margin:0;padding-block:8px 0;padding-left:{SIDE};padding-right:{SIDE_R};font-size:12px;color:var(--muted);display:flex;flex-wrap:wrap;gap:4px 18px;align-items:center}}
+.legend i{{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;vertical-align:-1px}}
+.legend i.ring{{border:1.6px solid var(--ink2);width:7px;height:7px}}
+.legend b{{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}}
+.legend .ramp{{width:56px;height:8px;border-radius:2px;background:linear-gradient(90deg,var(--cell),var(--accent));display:inline-block;vertical-align:0;margin:0 6px}}
+.wrap{{overflow-x:auto;padding-block:6px 170px;padding-left:max(8px,env(safe-area-inset-left,0px));padding-right:max(8px,env(safe-area-inset-right,0px));-webkit-overflow-scrolling:touch}}
+svg.arch{{display:block;width:100%;min-width:760px;height:auto}}
+svg .zonerule{{stroke:var(--ink);stroke-width:1}}
+svg .zone{{fill:transparent}}
+svg .cap{{font:600 11px var(--sans);letter-spacing:.08em;fill:var(--ink)}}
+svg .capn{{font:11px var(--sans);fill:var(--muted);font-variant-numeric:tabular-nums}}
+svg .tile.dir{{fill:transparent;stroke:var(--rule);stroke-width:1}}
+svg .tile.dir.d1{{stroke:var(--muted);stroke-opacity:.55}}
+svg .tile.mod{{fill:var(--cell)}}
+svg .glow{{fill:var(--accent);pointer-events:none}}
+svg .tile.mod.pass{{fill:var(--pass);fill-opacity:.32}}
+svg .tile.mod.fail{{fill:var(--fail);fill-opacity:.85}}
+svg .tile.dir.fail{{stroke:var(--fail);stroke-opacity:1;stroke-width:1.4}}
+svg .tl,svg .cap,svg .capn,svg .across{{pointer-events:none}}
+svg .tl{{font-family:var(--mono);fill:var(--muted)}}
+svg .tl.dir{{font-family:var(--sans);fill:var(--ink);font-weight:600}}
+svg .across{{font:600 10px var(--sans);letter-spacing:.08em;fill:var(--muted)}}
+svg .dot{{stroke:var(--bg);stroke-width:1.5}}
+svg .dot.high{{fill:var(--high)}}svg .dot.mid{{fill:var(--mid)}}svg .dot.low{{fill:var(--low)}}
+svg .dot.ring{{fill:var(--bg);stroke-width:2}}
+svg .dot.ring.high{{stroke:var(--high)}}svg .dot.ring.mid{{stroke:var(--mid)}}svg .dot.ring.low{{stroke:var(--low)}}
+svg .dn{{font-weight:600;font-family:var(--sans);fill:#fff;pointer-events:none;font-variant-numeric:tabular-nums}}
+svg .dn.ring.high{{fill:var(--high)}}svg .dn.ring.mid{{fill:var(--mid)}}svg .dn.ring.low{{fill:var(--low)}}
+svg .hit{{fill:transparent}}
+svg a{{cursor:pointer}}
+svg .hl{{fill:none;stroke:var(--ink);stroke-width:2;pointer-events:none}}
+.dock{{position:fixed;left:0;right:0;bottom:0;z-index:5;background:var(--bg);border-top:1px solid var(--rule);
+padding-block:10px calc(6px + env(safe-area-inset-bottom,0px));padding-left:{SIDE};padding-right:{SIDE_R}}}
+.dock .row{{display:flex;align-items:center;gap:14px;min-width:0}}
+.play{{flex:none;width:38px;height:38px;border-radius:50%;border:0;background:var(--ink);color:var(--bg);cursor:pointer;display:grid;place-items:center}}
+.play svg{{width:14px;height:14px;fill:currentColor}}
+.at{{flex:1 1 auto;min-width:0;overflow:hidden;display:flex;gap:10px;align-items:baseline;font-size:13px;color:var(--muted);white-space:nowrap}}
+.at a,.at time{{flex:none}}
+.at a{{font-family:var(--mono);color:var(--accent);text-decoration:none}}
+.at a:hover{{text-decoration:underline}}
+.at .subj{{color:var(--ink);overflow:hidden;text-overflow:ellipsis;min-width:0}}
+.pos{{flex:none;font-size:13px;color:var(--ink2);font-variant-numeric:tabular-nums}}
+.dock .sub{{gap:18px;font-size:12px;color:var(--muted);margin-top:2px}}
+.sub .rng{{font-variant-numeric:tabular-nums;color:var(--ink2)}}
+.sub .hint{{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
+.sub .opts{{flex:none;display:flex;gap:16px;align-items:center}}
+.sub select{{border:1px solid var(--rule);border-radius:6px;background:var(--bg);padding:2px 6px;cursor:pointer;font-size:12px}}
+.sub button{{border:0;background:none;color:var(--accent);cursor:pointer;padding:0;font-size:12px}}
+.sub button:disabled{{color:var(--muted);cursor:default}}
+svg#tl{{display:block;width:100%;height:68px;margin-top:6px;touch-action:none;user-select:none;-webkit-user-select:none;cursor:crosshair}}
+#tl .area{{fill:var(--cell)}}#tl .line{{fill:none;stroke:var(--ink2);stroke-width:1;stroke-opacity:.6}}
+#tl .veil{{fill:var(--veil)}}#tl .sel{{fill:none;stroke:var(--ink);stroke-width:1}}
+#tl .grip{{fill:var(--ink);cursor:ew-resize}}#tl .gripline{{stroke:var(--bg);stroke-width:1}}
+#tl .tick{{stroke:var(--rule)}}#tl .tt{{font:11px var(--sans);fill:var(--muted);font-variant-numeric:tabular-nums}}
+#tl .tt.m{{fill:var(--ink);font-weight:600}}
+#tl .head{{stroke:var(--accent);stroke-width:1.5}}#tl .knob{{fill:var(--accent);stroke:var(--bg);stroke-width:2;cursor:grab}}
+#tl .im{{stroke:var(--bg);stroke-width:.8}}#tl .im.high{{fill:var(--high)}}#tl .im.mid{{fill:var(--mid)}}#tl .im.low{{fill:var(--low)}}
+#tl .im.ring{{fill:var(--bg);stroke-width:1.3}}#tl .im.ring.high{{stroke:var(--high)}}#tl .im.ring.mid{{stroke:var(--mid)}}#tl .im.ring.low{{stroke:var(--low)}}
+#tip{{position:absolute;z-index:20;pointer-events:none;background:var(--tip-bg);color:var(--tip-fg);padding:6px 9px;border-radius:5px;
+font:12px/1.45 var(--sans);max-width:min(460px,80vw);white-space:pre-line;box-shadow:0 4px 18px rgba(0,0,0,.18)}}
+#tip .p{{font-family:var(--mono)}}
+.sub .rng{{white-space:nowrap}}
+@media (max-width:640px){{.top{{position:static;gap:8px 16px}}.stats{{margin-left:0;width:100%;flex-wrap:wrap;gap:4px 14px}}
+.sub .hint{{flex:1 1 0;visibility:hidden}}.at time{{display:none}}.legend{{font-size:11px}}}}
+"""
 
 
 @dataclass(frozen=True)
 class Meta:
-    repo: str
+    repo: str  # owner/name
     sha: str
     generated: datetime
+    sites: tuple[str, ...] = field(default_factory=tuple)  # the owner's repos that publish a code map (the repo menu)
 
 
-CSS = """
-:root{--bg:#fbfbfc;--fg:#1d1f23;--muted:#6b7280;--line:#c9ced6;--panel:#ffffff;--tip-bg:#111827;--tip-fg:#f9fafb;--hl:#2563eb;
---high:#d1242f;--mid:#bf8700;--low:#57606a;--z0:#eef4ff;--z1:#f1faf3;--z2:#fff7ec;--z3:#f7f0fb;--z4:#eefaf9;--z5:#fdf2f5}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0d1117;--fg:#e6edf3;--muted:#8b949e;--line:#30363d;
---panel:#161b22;--tip-bg:#e6edf3;--tip-fg:#0d1117;--hl:#58a6ff;--high:#ff7b72;--mid:#e3b341;--low:#8b949e;--z0:#131d2e;--z1:#122318;
---z2:#2a200f;--z3:#24172d;--z4:#102a28;--z5:#2c1520;color-scheme:dark}}
-:root[data-theme="dark"]{--bg:#0d1117;--fg:#e6edf3;--muted:#8b949e;--line:#30363d;--panel:#161b22;--tip-bg:#e6edf3;--tip-fg:#0d1117;--hl:#58a6ff;
---high:#ff7b72;--mid:#e3b341;--low:#8b949e;--z0:#131d2e;--z1:#122318;--z2:#2a200f;--z3:#24172d;--z4:#102a28;--z5:#2c1520;color-scheme:dark}
-body{margin:0;background:var(--bg);color:var(--fg);font:14px system-ui,-apple-system,sans-serif}
-header{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline;padding:10px 16px;font-size:13px;color:var(--muted)}
-header strong{color:var(--fg)}
-.key{margin-left:auto;display:flex;gap:10px}
-.key i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:4px;vertical-align:middle}
-.wrap{overflow:auto;padding:0 8px 16px;-webkit-overflow-scrolling:touch}
-svg.arch{display:block;width:100%;min-width:720px;height:auto}
-svg .frame{fill:none;stroke:var(--line);stroke-dasharray:4 4}
-svg .zone{stroke:var(--line);stroke-width:.8}
-svg .z0{fill:var(--z0)}svg .z1{fill:var(--z1)}svg .z2{fill:var(--z2)}svg .z3{fill:var(--z3)}svg .z4{fill:var(--z4)}svg .z5{fill:var(--z5)}
-svg .tile{stroke-width:.8}
-svg .tile.dir{fill:transparent;stroke:var(--muted);stroke-opacity:.5}
-svg .tile.mod{fill:var(--panel);stroke:var(--line)}
-svg .tl,svg .cap{pointer-events:none}
-svg .tl{font-family:ui-monospace,Menlo,monospace;fill:var(--muted)}
-svg .tl.dir{fill:var(--fg);font-weight:600}
-svg .cap{font-size:12px;font-weight:600;fill:var(--fg)}
-svg .dot{stroke:var(--bg);stroke-width:1.5}
-svg .dot.high{fill:var(--high)}svg .dot.mid{fill:var(--mid)}svg .dot.low{fill:var(--low)}
-svg .dn{font:600 9px system-ui,sans-serif;fill:#fff;pointer-events:none}
-svg .hit{fill:transparent}
-svg a{cursor:pointer}
-svg .hl{fill:var(--hl);fill-opacity:.14;stroke:var(--hl);stroke-width:2.5;pointer-events:none}
-#tip{position:absolute;pointer-events:none;background:var(--tip-bg);color:var(--tip-fg);padding:4px 8px;border-radius:4px;
-font:12px ui-monospace,Menlo,monospace;max-width:70vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-"""
-
-JS = """
-(function(){
-var svg=document.querySelector('svg.arch'),tip=document.getElementById('tip');
-function place(e){tip.style.left=(e.pageX+12)+'px';tip.style.top=(e.pageY+12)+'px';}
-var hl=document.createElementNS('http://www.w3.org/2000/svg','rect');hl.setAttribute('class','hl');
-function mark(el){if(el.tagName!=='rect'){hl.remove();return;}['x','y','width','height','rx'].forEach(function(a){hl.setAttribute(a,el.getAttribute(a)||0);});el.parentNode.appendChild(hl);}
-function hide(){tip.hidden=true;hl.remove();}
-function show(el,e){tip.textContent=el.getAttribute('data-tip');tip.hidden=false;place(e);mark(el);}
-svg.addEventListener('pointerover',function(e){if(e.pointerType!=='mouse')return;var el=e.target.closest('[data-tip]');if(el)show(el,e);else hide();});
-svg.addEventListener('pointermove',function(e){if(e.pointerType==='mouse'&&!tip.hidden)place(e);});
-svg.addEventListener('pointerout',function(e){if(e.pointerType==='mouse'&&!svg.contains(e.relatedTarget))hide();});
-svg.addEventListener('pointerdown',function(e){
-  if(e.pointerType==='mouse')return;
-  var el=e.target.closest('[data-tip]');
-  if(el&&!el.closest('a')){show(el,e);}else{hide();}
-});
-document.addEventListener('pointerdown',function(e){if(!svg.contains(e.target))hide();});
-})();
-"""
+def _asset(name: str) -> str:
+    return resources.files("codemap").joinpath("page", name).read_text(encoding="utf-8")
 
 
-def _sev(s: str) -> str:
-    return s if s in SEVERITIES else "low"
+def json_for_script(data: dict) -> str:
+    """JSON inside <script type="application/json">: `</` escaped so no string can end the element."""
+    return json.dumps(data, separators=(",", ":"), ensure_ascii=False).replace("</", "<\\/")
 
 
-def _dot(d: Dot, cx: float, cy: float) -> str:
-    tip = escape(f"#{d.number} · {d.title}", quote=True)
-    return (f'<a href="{escape(d.url, quote=True)}" target="_blank" rel="noopener" data-tip="{tip}">'
-            f'<circle class="hit" cx="{cx:.1f}" cy="{cy:.1f}" r="13"/>'
-            f'<circle class="dot {_sev(d.severity)}" cx="{cx:.1f}" cy="{cy:.1f}" r="{DOT_R}"/>'
-            f'<text class="dn" x="{cx:.1f}" y="{cy + 3.2:.1f}" text-anchor="middle">{d.number}</text></a>')
+def _menu(meta: Meta) -> str:
+    owner, _, name = meta.repo.partition("/")
+    names = sorted(set(meta.sites) | {name})
+    opts = "".join(f'<option value="https://{escape(owner.lower(), quote=True)}.github.io/{escape(n, quote=True)}/"'
+                   f'{" selected" if n == name else ""}>{escape(n)}</option>' for n in names)
+    return f'<select id="repo" aria-label="Repository" onchange="location.href=this.value">{opts}</select>'
 
 
-def _corner_dots(dots: list[Dot], x: float, y: float, w: float) -> list[str]:
-    per = max(int((w - 14) // DOT_STEP), 1)
-    out = []
-    for j, d in enumerate(dots):
-        out.append(_dot(d, x + w - 12 - (j % per) * DOT_STEP, y + 11 + (j // per) * DOT_STEP))
-    return out
+PLAY_ICON = '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 1.5v11l9.5-5.5z"/></svg>'
 
 
-def render(layout: Layout, dots: list[Dot], meta: Meta) -> str:
-    known = {t.path for t in layout.tiles} | {f"zone:{b.zone.id}" for b in layout.bands if b.zone}
-    by: dict[str, list[Dot]] = {}
-    for d in sorted(dots, key=lambda d: d.number):
-        key = d.where if d.where in known else ROOT  # unplaced or unknown -> whole-map band
-        by.setdefault(key, []).append(d)
-
-    root_dots = by.get(ROOT, [])
-    per_row = max(int((layout.width - 40) // ROW_H), 1)
-    rows = max(math.ceil(len(root_dots) / per_row), 1)
-    head = 16 + ROW_H * rows
-    total_h = head + layout.height + 8
-    W = layout.width
-
-    parts = [f'<rect class="frame" x="4" y="4" width="{W - 8}" height="{total_h - 8}" rx="18"/>']
-    parts.append(f'<g transform="translate(0,{head:.1f})">')
-    tiles_by_key = {}
-    for t in layout.tiles:
-        tiles_by_key.setdefault(t.path, t)
-    for k, b in enumerate(layout.bands):
-        name = escape(b.zone.caption) if b.zone else ""
-        tip = escape(f"{b.zone.caption if b.zone else meta.repo} · {b.lines:,} lines", quote=True)
-        parts.append(f'<rect class="zone z{k % 6}" x="{b.x}" y="{b.y:.1f}" width="{b.w}" height="{b.h:.1f}" rx="12" data-tip="{tip}"/>')
-        if name:
-            parts.append(f'<text class="cap" x="{b.x + 12}" y="{b.y + 18:.1f}">{name}</text>')
-        if k + 1 < len(layout.bands):
-            nxt = layout.bands[k + 1]
-            cx = b.x + b.w / 2
-            y1, y2 = b.y + b.h + 3, nxt.y - 3
-            parts.append(f'<path d="M{cx:.1f},{y1:.1f} L{cx:.1f},{y2:.1f}" stroke="var(--muted)" stroke-width="1.5" '
-                         f'marker-end="url(#ah)"/>')
-    parts.insert(0, '<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">'
-                    '<path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/></marker></defs>')
-
-    for t in layout.tiles:
-        kind = "dir" if t.is_dir else "mod"
-        tip = escape(f"{t.path}{'/' if t.is_dir else ''} · {t.lines:,} lines", quote=True)
-        parts.append(f'<rect class="tile {kind} d{min(t.depth, 3)}" x="{t.x:.1f}" y="{t.y:.1f}" width="{t.w:.1f}" '
-                     f'height="{t.h:.1f}" rx="{3 if t.is_dir else 1}" data-tip="{tip}"/>')
-        fs = 11 if t.is_dir and t.depth == 1 else 9
-        if t.w > len(t.name) * fs * 0.6 + 6 and t.h > fs + 4:
-            parts.append(f'<text class="tl {kind}" x="{t.x + 3:.1f}" y="{t.y + fs + 1:.1f}" style="font-size:{fs}px">'
-                         f'{escape(t.name)}</text>')
-    for key, items in by.items():
-        if key == ROOT:
-            continue
-        if key in tiles_by_key:
-            box = tiles_by_key[key]
-            x, y, w = box.x, box.y, box.w
-        else:
-            band = next(b for b in layout.bands if b.zone and f"zone:{b.zone.id}" == key)
-            x, y, w = band.x, band.y, band.w
-        parts.extend(_corner_dots(items, x, y, w))
-    parts.append("</g>")
-    for j, d in enumerate(root_dots):
-        r, c = divmod(j, per_row)
-        parts.append(_dot(d, 28 + c * ROW_H, 19 + r * ROW_H))
-
-    svg = (f'<svg class="arch" viewBox="0 0 {W:.0f} {total_h:.0f}" role="img" '
-           f'aria-label="Code map of {escape(meta.repo, quote=True)}: zones as bands, directories as tiles sized by lines, '
-           f'one numbered dot per open issue">' + "".join(parts) + "</svg>")
-    key = "".join(f'<span><i class="{s}" style="background:var(--{s})"></i>{s}</span>' for s in SEVERITIES)
-    when = meta.generated.strftime("%Y-%m-%d %H:%M UTC")
+def render(data: dict, meta: Meta) -> str:
+    """`data`: paths, commits [[time, sha, subject, [path index, delta, ...]]], zones, issues, tests ({files, newest} or None),
+    commitUrl. The page lays the map out itself (core.js) at whatever commit the playhead is on."""
+    tests = data.get("tests") or {}
+    page = dict(data, repo=meta.repo, tests=tests.get("files") or None, testsNewest=tests.get("newest", ""),
+                built={"sha": meta.sha, "at": meta.generated.isoformat()})
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{escape(meta.repo)} code map</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Codemap · {escape(meta.repo.partition("/")[2] or meta.repo)}</title>
 <style>{CSS}</style></head>
 <body>
-<header><strong>{escape(meta.repo)}</strong><span>{escape(meta.sha)}</span><time datetime="{meta.generated.isoformat()}">{when}</time>
-<span class="key">{key}</span></header>
-<div class="wrap">{svg}</div>
+<header class="top">
+<div class="brand"><h1>Codemap</h1>{_menu(meta)}</div>
+<div class="tools">
+<span class="seg" role="group" aria-label="Map layer"><button type="button" id="layer-activity" aria-pressed="true">Activity</button><button type="button" id="layer-tests" aria-pressed="false">Tests</button></span>
+<label><input type="checkbox" id="done"> Completed issues</label>
+<label>Dot size <input type="range" id="dot" min="0.5" max="2.5" step="0.1" aria-label="Dot size"></label>
+</div>
+<div class="stats" id="stats"></div>
+</header>
+<p class="legend" id="legend"></p>
+<main class="wrap"><svg class="arch" id="map" role="img" aria-label="Code map of {escape(meta.repo, quote=True)} at the playhead: zones in flow
+order, folders and files as tiles sized by lines of code, one numbered dot per issue"></svg></main>
+<footer class="dock">
+<div class="row">
+<button type="button" class="play" id="play" aria-label="Play">{PLAY_ICON}</button>
+<div class="at" id="at"></div>
+<span class="pos" id="pos"></span>
+</div>
+<svg id="tl" role="slider" aria-label="Timeline: drag across it to choose a range, drag the blue knob to move through history"
+aria-valuemin="1" aria-valuemax="{len(data.get('commits', []))}" tabindex="0"></svg>
+<div class="row sub"><span class="rng" id="rng"></span><span class="hint">Drag across the timeline to choose a range · space plays · ← → step</span>
+<span class="opts"><select id="speed" aria-label="Playback speed"><option value="10">10 commits/s</option><option value="30">30 commits/s</option>
+<option value="100">100 commits/s</option><option value="300">300 commits/s</option></select>
+<button type="button" id="full">Reset range</button></span></div>
+</footer>
 <div id="tip" hidden></div>
-<script>{JS}</script>
+<script type="application/json" id="codemap-data">{json_for_script(page)}</script>
+<script>{_asset("core.js")}</script>
+<script>{_asset("ui.js")}</script>
 </body></html>
 """

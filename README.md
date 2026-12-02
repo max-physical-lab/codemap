@@ -1,11 +1,31 @@
 # codemap
 
-A live, self-contained code map of a repo: directories and files as nested tiles (area = lines of code) grouped into the repo's zones, with each open GitHub issue as a numbered dot on the smallest tile holding every path its text mentions.
+A live map of a repo, replayable through its history: zones in flow order, folders and code files as tiles sized by lines, every GitHub issue as a numbered dot on the code it names, and the latest test verdict of each test file. One self-contained HTML page on GitHub Pages; no server, no external requests.
 
-**Adopt:** add `.github/codemap.toml` (zones in flow order, each with `paths` and optional `exclude`; `extensions` optional), then add a workflow that runs `max-physical-lab/codemap@<sha>` (inputs `config`, `output`) and deploys `output` to GitHub Pages. Without zones you get a plain directory treemap.
+## What the page shows
 
-**Placement:** paths in the issue title/body resolve exactly or by suffix (URLs too). One tile holding all of them, the zone when they span one zone's tiles, the top band (`root`) when they span zones, and the top band when no path matches. Code paths beat `tests/`, which beat `docs/`.
+- **Map** at the playhead commit. Tiles keep their order through a replay (siblings are ranked by size at the end of the chosen range), so the eye can follow them.
+- **Activity layer** (default): files touched recently glow and fade over the following commits (time constant: 1/25 of the range, 6–120 commits).
+- **Tests layer**: test files red/green from the newest JUnit report that ran them; folders holding a failure get a red outline. Shown at the newest commit only.
+- **Issues**: a dot appears when an issue is opened, on the innermost tile holding every path its title/body names (code beats `tests/`, which beats `docs/`; paths that existed once still count). Paths in two zones put it on the "across zones" row. With **Completed issues** on, an issue closed as completed inside the range stays as a ring; closed as not planned, it leaves.
+- **Timeline** (bottom dock): commits evenly spaced, code size as the backdrop, issue openings (dots) and completions (rings) above, day ticks below. Drag across it to choose a range, drag the blue knob to scrub, double-click or *Reset range* for the whole history. Space plays, ← → step (Shift: 10).
+- **Repo menu**: the owner's public repos that have `.github/codemap.toml`, found at build time.
 
-Run locally: `uv run codemap --repo <checkout> --issues <issues.json> --config <toml> --out <dir>`. Tests: `uv run pytest -q`.
+So an issue only lands on the map if its text names a path. **When you file an issue, write the repo path(s) of the code at fault, production file first** (e.g. `host/safety/powerview.py`), and a `severity:high|mid|low` label.
 
-Every top-level folder with code must belong to a zone: an unlisted one fails the run (so nothing drops off the map silently).
+## Adopt
+
+1. `.github/codemap.toml`: `extensions` (code files counted) and `[[zone]]` entries in flow order, each with `id`, `caption`, `paths`, optional `exclude`. Every top-level entry holding source code (any common language) must belong to a zone, or the build fails: nothing drops off the map unseen.
+2. A workflow that checks out with `fetch-depth: 0`, runs `max-physical-lab/codemap@<sha>` and deploys `_site` to Pages. Permissions: `contents: read`, `issues: read`, `actions: read` (test reports), `pages: write`, `id-token: write`. Triggers: `push` to the default branch, `issues`, `workflow_run` of the test workflow, `workflow_dispatch`. Use one concurrency group with `cancel-in-progress: false` (a deploy is never cut off; the newest pending run builds the newest state).
+3. Test layer: the test workflow uploads its JUnit XML as an artifact (default name `junit`); pass `test-workflow: <file>.yml`. Reports of the last `test-days` (default 7) merge per test file, newest first, so a push run that tests a selection and a nightly full run combine.
+
+Inputs: `config`, `output`, `test-workflow`, `test-artifact`, `test-days`. See `action.yml`.
+
+## How it works
+
+- `history.py`: one `git log --first-parent --numstat` pass gives every commit's added/deleted lines per code file; summing from the root reproduces each file's line count at every commit (checked equal to the working tree). Merges count as their first-parent diff.
+- `place.py`: issue text → the repo paths it names (exact, suffix, URL, `dir/`).
+- `results.py`: JUnit XML → each test file's newest verdict (pytest classnames, collection errors, `file` attribute).
+- `render.py`: the page shell and its data as JSON. `page/core.js`: layout (squarified treemap), replay, dot placement, pure and tested with node. `page/ui.js`: drawing and controls.
+
+Local: `uv run codemap --repo <checkout> --issues <issues.json> --config <toml> [--junit <xml>...] --out <dir>`. Tests: `uv run pytest -q` and `node --test tests/js/core.test.cjs`.

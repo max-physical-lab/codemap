@@ -17,3 +17,10 @@ def test_duplicate_zone_rejected():
 def test_extension_must_be_dotted():
     with pytest.raises(ValueError):
         parse({"extensions": ["py"]})
+
+
+def test_a_named_config_that_does_not_exist_is_an_error(tmp_path):
+    from codemap.config import load
+    with pytest.raises(FileNotFoundError):
+        load(tmp_path / "codemap-typo.toml")
+    assert load(None).zones == ()

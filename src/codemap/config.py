@@ -7,6 +7,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 DEFAULT_EXTENSIONS = (".py", ".js", ".mjs", ".c", ".h", ".sh", ".css", ".html")
+# What the zone guard treats as code whatever `extensions` counts: a new folder in another language must not drop off the map unseen.
+SOURCE_EXTENSIONS = frozenset((".py", ".pyi", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".c", ".h", ".cc", ".cpp", ".cxx", ".hpp",
+                               ".hh", ".m", ".mm", ".swift", ".rs", ".go", ".java", ".kt", ".kts", ".scala", ".cs", ".rb", ".php",
+                               ".lua", ".zig", ".jl", ".r", ".sh", ".bash", ".zsh", ".ps1", ".sql", ".css", ".scss", ".html", ".vue",
+                               ".svelte", ".dart", ".ex", ".exs", ".erl", ".hs", ".ml", ".f90", ".v", ".sv", ".vhd", ".ino", ".s"))
 
 
 @dataclass(frozen=True)
@@ -41,15 +46,23 @@ def parse(data: dict) -> Config:
 
 
 def load(path: Path | None) -> Config:
-    """No file (or no zones in it) means a plain directory treemap of the whole repo."""
-    if path is None or not path.exists():
+    """No path (or no zones in the file) means a plain directory treemap of the whole repo. A path that does not exist is an
+    error: a renamed config would otherwise quietly drop the zones and the zone guard."""
+    if path is None:
         return Config()
+    if not path.is_file():
+        raise FileNotFoundError(f"codemap config not found: {path}")
     return parse(tomllib.loads(path.read_text(encoding="utf-8")))
+
+
+def is_source(path: str, cfg: Config) -> bool:
+    name = path.rsplit("/", 1)[-1].lower()
+    return "." in name and ("." + name.rsplit(".", 1)[-1] in SOURCE_EXTENSIONS or path.endswith(cfg.extensions))
 
 
 def uncovered(cfg: Config, files: list[str]) -> list[str]:
     """Top-level entries holding code that no zone takes (a zone's path, less its excludes unless another zone takes them).
-    Empty without zones: the plain treemap shows everything."""
+    Pass every tracked file: only source files count. Empty without zones: the plain treemap shows everything."""
     if not cfg.zones:
         return []
 
@@ -60,4 +73,4 @@ def uncovered(cfg: Config, files: list[str]) -> list[str]:
                 return True
         return False
 
-    return sorted({f.split("/", 1)[0] for f in files if not taken(f)})
+    return sorted({f.split("/", 1)[0] for f in files if is_source(f, cfg) and not taken(f)})

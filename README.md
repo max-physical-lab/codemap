@@ -4,20 +4,20 @@ A live map of a repo, replayable through its history: zones in flow order, folde
 
 ## What the page shows
 
-- **Map** at the playhead commit. Tiles keep their order through a replay (siblings are ranked by size at the end of the chosen range), so the eye can follow them.
+- **Map** of the newest commit; in **History** mode (the History button), of the playhead commit. Tiles keep their order through a replay (siblings are ranked by size at the end of the chosen range), so the eye can follow them.
 - **Activity layer** (default): files touched recently glow and fade over the following commits (time constant: 1/25 of the range, 6–120 commits).
 - **Tests layer**: test files red/green from the newest JUnit report that ran them; folders holding a failure get a red outline. Each test file's left edge takes the colour of the zone it exercises: the folder holding most of the distinct repo files it imports at module level (`targets.py`). Hovering a code folder outlines its tests and lists them.
-- **Repo layer**: every tracked file at the newest commit, sized by bytes and coloured by kind (code, test, data, docs, media; `kinds.py`). Media or data over 1 MB in plain git gets a red outline (an LFS candidate). Folders matching `units` in the config (e.g. `bench/results/*`) are one tile each that opens the folder on GitHub (its README and plots). Files outside every zone get their own band.
-- Tests and Repo are snapshots of the newest commit; moving through time switches back to Activity.
+- **Repo layer**: every tracked file at the newest commit, coloured by kind (code, test, data, docs, media; `kinds.py`; fixtures under `tests/` count as data). Each kind has a cap, in lines for text people edit and in size for the rest (`[caps]` in the config, by kind or extension, `caps.py`); area is size over cap, so assets no longer bury code, and a file over its cap is outlined red. Folders matching `units` in the config (e.g. `bench/results/*`) are one tile each that opens the folder on GitHub (its README and plots). Files outside every zone get their own band.
+- Tests and Repo are snapshots of the newest commit. **History** is a mode: it opens the dock and shows Activity through time; *Back to now* (or Esc) closes it.
 - **Issues**: a dot appears when an issue is opened, on the innermost tile holding every path its title/body names (code beats `tests/`, which beats `docs/`; paths that existed once still count). Paths in two zones put it on the "across zones" row. With **Completed issues** on, an issue closed as completed inside the range stays as a ring; closed as not planned, it leaves.
-- **Timeline** (bottom dock): commits evenly spaced, code size as the backdrop, issue openings (dots) and completions (rings) above, day ticks below. Drag across it to choose a range, drag the blue knob to scrub, double-click or *Reset range* for the whole history. Space plays, ← → step (Shift: 10).
+- **Timeline** (History dock): commits evenly spaced, code size as the backdrop, issue openings (dots) and completions (rings) above, day ticks below. Drag across it to choose a range, drag the blue knob to scrub, double-click or *Reset range* for the whole history. Space plays, ← → step (Shift: 10).
 - **Repo menu**: the owner's public repos that have `.github/codemap.toml`, found at build time.
 
 So an issue only lands on the map if its text names a path. **When you file an issue, write the repo path(s) of the code at fault, production file first** (e.g. `host/safety/powerview.py`), and a `severity:high|mid|low` label.
 
 ## Adopt
 
-1. `.github/codemap.toml`: `extensions` (code files counted), optional `units` (folder globs drawn as one tile in the repo layer), and `[[zone]]` entries in flow order, each with `id`, `caption`, `paths`, optional `exclude`. Every top-level entry holding source code (any common language) must belong to a zone, or the build fails: nothing drops off the map unseen.
+1. `.github/codemap.toml`: `extensions` (code files counted), optional `units` (folder globs drawn as one tile in the repo layer), optional `[caps]` (e.g. `code = "500 lines"`, `media = "2 MB"`, `".step" = "10 MB"`), and `[[zone]]` entries in flow order, each with `id`, `caption`, `paths`, optional `exclude`. Every top-level entry holding source code (any common language) must belong to a zone, or the build fails: nothing drops off the map unseen.
 2. A workflow that checks out with `fetch-depth: 0`, runs `max-physical-lab/codemap@<sha>` and deploys `_site` to Pages. Permissions: `contents: read`, `issues: read`, `actions: read` (test reports), `pages: write`, `id-token: write`. Triggers: `push` to the default branch, `issues`, `workflow_run` of the test workflow, `workflow_dispatch`. Use one concurrency group with `cancel-in-progress: false` (a deploy is never cut off; the newest pending run builds the newest state).
 3. Test layer: the test workflow uploads its JUnit XML as an artifact (default name `junit`); pass `test-workflow: <file>.yml`. Reports of the last `test-days` (default 7) merge per test file, newest first, so a push run that tests a selection and a nightly full run combine.
 

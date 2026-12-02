@@ -16,6 +16,7 @@ from .history import read as read_history
 from .place import Index, issue_paths
 from .render import Meta, render
 from .results import load as load_results
+from .caps import Caps
 from .kinds import KINDS, MEDIA, kind
 from .scan import files_meta
 from .scan import tracked as tracked_files
@@ -52,10 +53,20 @@ def issues_data(raw: list[dict], idx: Index) -> list[dict]:
 
 
 def repo_data(repo: Path, cfg: config_mod.Config, files: tuple[str, ...]) -> dict:
-    """The repo layer: every tracked file at HEAD (bytes, kind, binary), the folders drawn as one tile, the band for files
-    outside the zones, and the code folder each test file imports most."""
+    """The repo layer: every tracked file at HEAD as [path, bytes, kind, binary, lines, weight, cap index] (weight = size over
+    its kind's cap, caps.py), the folders drawn as one tile, the band for files outside the zones, and the code folder each
+    test file imports most."""
     meta = files_meta(repo)
-    rows = [[p, m.bytes, KINDS.index(kind(p, cfg.extensions)), int(m.binary)] for p, m in sorted(meta.items())]
+    caps = Caps.of(cfg.caps)
+    labels: list[str] = []
+    rows = []
+    for p, m in sorted(meta.items()):
+        k = kind(p, cfg.extensions)
+        c = caps.cap(p, k)
+        if c.label not in labels:
+            labels.append(c.label)
+        w = c.weigh(m.lines, m.bytes)
+        rows.append([p, m.bytes, KINDS.index(k), int(m.binary), m.lines, round(w, 4) if w is not None else None, labels.index(c.label)])
     dirs = Index.of(files).dirs
     unit_dirs = sorted(d for d in dirs if any(fnmatch.fnmatchcase(d, u) and d.count("/") == u.count("/") for u in cfg.units))
     units = []
@@ -65,7 +76,7 @@ def repo_data(repo: Path, cfg: config_mod.Config, files: tuple[str, ...]) -> dic
                       "readme": any(r[0].rsplit("/", 1)[-1].lower().startswith("readme") for r in inside),
                       "plots": [r[0][len(d) + 1:] for r in inside if "." + r[0].rsplit(".", 1)[-1].lower() in MEDIA][:12]})
     tests = [r[0] for r in rows if KINDS[r[2]] == "test" and r[0].endswith((".py", ".js", ".mjs", ".cjs", ".ts"))]
-    return {"files": rows, "units": units, "outside": config_mod.outside(cfg, list(files)),
+    return {"files": rows, "caps": labels, "units": units, "outside": config_mod.outside(cfg, list(files)),
             "targets": targets(repo, tests, frozenset(files))}
 
 

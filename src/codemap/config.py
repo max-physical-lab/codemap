@@ -6,6 +6,8 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .caps import Caps
+
 DEFAULT_EXTENSIONS = (".py", ".js", ".mjs", ".c", ".h", ".sh", ".css", ".html")
 # What the zone guard treats as code whatever `extensions` counts: a new folder in another language must not drop off the map unseen.
 SOURCE_EXTENSIONS = frozenset((".py", ".pyi", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".c", ".h", ".cc", ".cpp", ".cxx", ".hpp",
@@ -27,6 +29,7 @@ class Config:
     zones: tuple[Zone, ...] = ()
     extensions: tuple[str, ...] = DEFAULT_EXTENSIONS
     units: tuple[str, ...] = ()  # glob patterns of folders the repo layer draws as one tile (a study, a dataset)
+    caps: dict[str, str] = field(default_factory=dict)  # [caps]: per kind or extension, "500 lines" / "2 MB" (caps.py)
 
 
 def parse(data: dict) -> Config:
@@ -44,7 +47,9 @@ def parse(data: dict) -> Config:
             raise ValueError(f"zone {zid} has no paths")
         zones.append(Zone(zid, z.get("caption", zid), paths, tuple(p.strip("/") for p in z.get("exclude", []))))
     units = tuple(str(u).strip("/") for u in data.get("units", []))
-    return Config(tuple(zones), extensions, units)
+    caps = {str(k): str(v) for k, v in data.get("caps", {}).items()}
+    Caps.of(caps)  # fail on a bad spec at load, not at render
+    return Config(tuple(zones), extensions, units, caps)
 
 
 def load(path: Path | None) -> Config:

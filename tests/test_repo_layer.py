@@ -18,7 +18,10 @@ def test_sizes_binary_units_and_files_outside_the_zones(tmp_path):
     cfg = parse({"units": ["bench/results/*"], "zone": [{"id": "a", "paths": ["host", "bench", "tests"]}]})
     d = repo_data(repo, cfg, tuple(sorted(files)))
     rows = {r[0]: r for r in d["files"]}
-    assert rows["host/a.py"][1:] == [6, 0, 0] and rows["bench/results/s1/plots/p.png"][3] == 1
+    assert rows["host/a.py"][1:5] == [6, 0, 0, 1] and rows["bench/results/s1/plots/p.png"][3] == 1
+    assert rows["host/a.py"][5] == 0.001 and d["caps"][rows["host/a.py"][6]] == "1000 lines"  # 1 line of a 1000-line cap
+    png = rows["bench/results/s1/plots/p.png"]
+    assert png[4] is None and d["caps"][png[6]] == "1 MB" and png[5] == round(60 / 1024 ** 2, 4)
     assert [u["path"] for u in d["units"]] == ["bench/results/s1", "bench/results/s2"]
     s1 = d["units"][0]
     assert s1["files"] == 2 and s1["readme"] and s1["plots"] == ["plots/p.png"]

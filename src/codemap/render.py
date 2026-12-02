@@ -14,12 +14,12 @@ TOKENS = ("--bg:#ffffff;--ink:#14161a;--ink2:#3d434d;--muted:#6f7682;--rule:#e2e
           "--accent:#1d47c8;--tip-bg:#14161a;--tip-fg:#ffffff;--high:#c42b2b;--mid:#b8780f;--low:#7a818c;"
           "--pass:#2f7d4f;--fail:#c42b2b;--veil:rgba(255,255,255,.72);"
           "--k-code:#cdd7f2;--k-test:#d3e8d9;--k-data:#efe0bf;--k-docs:#e2d8f1;--k-media:#f1d6da;"
-          "--zc0:#3d63c9;--zc1:#2f8a6c;--zc2:#b07a1c;--zc3:#8a4fb8;--zc4:#7a818c;--zc5:#b8475a")
+          "--zc0:#2e8a6c;--zc1:#b3741a;--zc2:#8752bd;--zc3:#c0465d;--zc4:#4f7d8f;--zc5:#7a818c")
 DARK = ("--bg:#101215;--ink:#eceef1;--ink2:#c3c8d0;--muted:#8d949e;--rule:#2a2e35;--cell:#1f2329;--cell2:#171a1f;"
         "--accent:#7d9cff;--tip-bg:#eceef1;--tip-fg:#101215;--high:#ff6b62;--mid:#e2a73a;--low:#8d949e;"
         "--pass:#4fb878;--fail:#ff6b62;--veil:rgba(16,18,21,.72);"
         "--k-code:#2b3550;--k-test:#24392c;--k-data:#41361f;--k-docs:#352c45;--k-media:#462a30;"
-        "--zc0:#7d9cff;--zc1:#55c29a;--zc2:#e0a74a;--zc3:#bb8ae6;--zc4:#8d949e;--zc5:#ef7f92;color-scheme:dark")
+        "--zc0:#55c29a;--zc1:#e0a74a;--zc2:#b98ae8;--zc3:#ef7f92;--zc4:#7fb0c2;--zc5:#8d949e;color-scheme:dark")
 SIDE = "max(20px,env(safe-area-inset-left,0px))"
 SIDE_R = "max(20px,env(safe-area-inset-right,0px))"
 
@@ -55,15 +55,16 @@ background-position:calc(100% - 7px) 55%,calc(100% - 3px) 55%;background-size:4p
 .stats b{{font-weight:600;color:var(--ink)}}
 .stats i{{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:1px}}
 .stats .bad b{{color:var(--fail)}}
+.stats i.ring{{background:transparent;border:1.6px solid var(--ink2);width:6px;height:6px}}
 .legend{{margin:0;padding-block:8px 0;padding-left:{SIDE};padding-right:{SIDE_R};font-size:12px;color:var(--muted);display:flex;flex-wrap:wrap;gap:4px 18px;align-items:center}}
 .legend i{{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;vertical-align:-1px}}
 .legend i.ring{{border:1.6px solid var(--ink2);width:7px;height:7px}}
 .legend b{{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}}
 .legend b.out{{background:transparent;border:1.8px solid var(--fail);width:8px;height:8px}}
 .legend .ramp{{width:56px;height:8px;border-radius:2px;background:linear-gradient(90deg,var(--cell),var(--accent));display:inline-block;vertical-align:0;margin:0 6px}}
-.wrap{{overflow-x:auto;padding-block:6px 170px;padding-left:max(8px,env(safe-area-inset-left,0px));padding-right:max(8px,env(safe-area-inset-right,0px));-webkit-overflow-scrolling:touch}}
+.wrap{{overflow-x:auto;padding-block:6px 24px;padding-left:max(8px,env(safe-area-inset-left,0px));padding-right:max(8px,env(safe-area-inset-right,0px));-webkit-overflow-scrolling:touch}}
 svg.arch{{display:block;width:100%;min-width:760px;height:auto}}
-svg .zonerule{{stroke:var(--ink);stroke-width:1}}
+svg .zonerule{{stroke-width:2}}
 svg .zone{{fill:transparent}}
 svg .cap{{font:600 11px var(--sans);letter-spacing:.08em;fill:var(--ink)}}
 svg .capn{{font:11px var(--sans);fill:var(--muted);font-variant-numeric:tabular-nums}}
@@ -76,7 +77,7 @@ svg .tile.mod.fail{{fill:var(--fail);fill-opacity:.85}}
 svg .tile.dir.fail{{stroke:var(--fail);stroke-opacity:1;stroke-width:1.4}}
 svg .tile.k0{{fill:var(--k-code)}}svg .tile.k1{{fill:var(--k-test)}}svg .tile.k2{{fill:var(--k-data)}}svg .tile.k3{{fill:var(--k-docs)}}svg .tile.k4{{fill:var(--k-media)}}
 svg .tile.unit{{fill:var(--k-data);stroke:var(--ink);stroke-width:1}}
-svg .tile.heavy{{stroke:var(--fail);stroke-width:1.8}}
+svg .tile.over{{stroke:var(--fail);stroke-width:1.8}}
 svg .stripe{{pointer-events:none}}
 svg .tile.match{{stroke:var(--ink);stroke-width:1.6}}
 svg .tl.unit{{font-family:var(--sans);font-weight:600;fill:var(--ink)}}
@@ -93,6 +94,7 @@ svg .dn.ring.high{{fill:var(--high)}}svg .dn.ring.mid{{fill:var(--mid)}}svg .dn.
 svg .hit{{fill:transparent}}
 svg a{{cursor:pointer}}
 svg .hl{{fill:none;stroke:var(--ink);stroke-width:2;pointer-events:none}}
+body.history .wrap{{padding-bottom:170px}}
 .dock{{position:fixed;left:0;right:0;bottom:0;z-index:5;background:var(--bg);border-top:1px solid var(--rule);
 padding-block:10px calc(6px + env(safe-area-inset-bottom,0px));padding-left:{SIDE};padding-right:{SIDE_R}}}
 .dock .row{{display:flex;align-items:center;gap:14px;min-width:0}}
@@ -120,9 +122,22 @@ svg#tl{{display:block;width:100%;height:68px;margin-top:6px;touch-action:none;us
 #tl .head{{stroke:var(--accent);stroke-width:1.5}}#tl .knob{{fill:var(--accent);stroke:var(--bg);stroke-width:2;cursor:grab}}
 #tl .im{{stroke:var(--bg);stroke-width:.8}}#tl .im.high{{fill:var(--high)}}#tl .im.mid{{fill:var(--mid)}}#tl .im.low{{fill:var(--low)}}
 #tl .im.ring{{fill:var(--bg);stroke-width:1.3}}#tl .im.ring.high{{stroke:var(--high)}}#tl .im.ring.mid{{stroke:var(--mid)}}#tl .im.ring.low{{stroke:var(--low)}}
-#tip{{position:absolute;z-index:20;pointer-events:none;background:var(--tip-bg);color:var(--tip-fg);padding:6px 9px;border-radius:5px;
-font:12px/1.45 var(--sans);max-width:min(460px,80vw);white-space:pre-line;box-shadow:0 4px 18px rgba(0,0,0,.18)}}
-#tip .p{{font-family:var(--mono)}}
+#tip{{position:absolute;z-index:20;pointer-events:none;background:var(--bg);color:var(--ink);border:1px solid var(--rule);border-radius:8px;
+padding:10px 12px;font:12.5px/1.4 var(--sans);width:max-content;max-width:min(340px,86vw);box-shadow:0 8px 28px rgba(16,18,24,.16)}}
+#tip .tc-h{{font-weight:600;font-size:13.5px;display:flex;gap:7px;align-items:center;overflow-wrap:anywhere}}
+#tip .tc-h i{{flex:none;width:9px;height:9px;border-radius:2px}}
+#tip .tc-s{{font-family:var(--mono);font-size:11px;color:var(--muted);margin-top:1px;overflow-wrap:anywhere}}
+#tip dl{{display:grid;grid-template-columns:auto 1fr;gap:3px 14px;margin:8px 0 0;font-variant-numeric:tabular-nums}}
+#tip dt{{color:var(--muted)}}#tip dd{{margin:0;overflow-wrap:anywhere}}
+#tip .tc-t{{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}}
+#tip .tag{{font-size:11px;padding:1px 7px;border-radius:999px;border:1px solid var(--rule);color:var(--ink2)}}
+#tip .tag.bad,#tip .tag.high{{border-color:var(--fail);color:var(--fail)}}#tip .tag.mid{{border-color:var(--mid);color:var(--mid)}}
+#tip .tag.link{{border-color:var(--accent);color:var(--accent)}}
+#tip .tc-l{{margin-top:8px;padding-top:7px;border-top:1px solid var(--rule);font-size:11.5px;color:var(--ink2);overflow-wrap:anywhere}}
+.hbtn{{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--rule);border-radius:6px;background:transparent;padding:4px 12px;cursor:pointer;color:var(--ink2)}}
+.hbtn svg{{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.6}}
+.hbtn[aria-pressed="true"]{{background:var(--accent);border-color:var(--accent);color:#fff}}
+.sub .exit{{border:1px solid var(--rule)!important;border-radius:6px;padding:2px 10px!important;color:var(--ink)!important}}
 .sub .rng{{white-space:nowrap}}
 @media (max-width:640px){{.top{{position:static;gap:8px 16px}}.stats{{margin-left:0;width:100%;flex-wrap:wrap;gap:4px 14px}}
 .sub .hint{{flex:1 1 0;visibility:hidden}}.at time{{display:none}}.legend{{font-size:11px}}}}
@@ -173,6 +188,7 @@ def render(data: dict, meta: Meta) -> str:
 <div class="brand"><h1>Codemap</h1>{_menu(meta)}</div>
 <div class="tools">
 <span class="seg" role="group" aria-label="Map layer"><button type="button" id="layer-activity" aria-pressed="true">Activity</button><button type="button" id="layer-tests" aria-pressed="false">Tests</button><button type="button" id="layer-repo" aria-pressed="false">Repo</button></span>
+<button type="button" class="hbtn" id="history" aria-pressed="false"><svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.6"/><path d="M7 3.8V7l2.2 1.6"/></svg>History</button>
 <label><input type="checkbox" id="done"> Completed issues</label>
 <label>Dot size <input type="range" id="dot" min="0.5" max="2.5" step="0.1" aria-label="Dot size"></label>
 </div>
@@ -181,7 +197,7 @@ def render(data: dict, meta: Meta) -> str:
 <p class="legend" id="legend"></p>
 <main class="wrap"><svg class="arch" id="map" role="img" aria-label="Code map of {escape(meta.repo, quote=True)} at the playhead: zones in flow
 order, folders and files as tiles sized by lines of code, one numbered dot per issue"></svg></main>
-<footer class="dock">
+<footer class="dock" id="dock" hidden>
 <div class="row">
 <button type="button" class="play" id="play" aria-label="Play">{PLAY_ICON}</button>
 <div class="at" id="at"></div>
@@ -189,10 +205,10 @@ order, folders and files as tiles sized by lines of code, one numbered dot per i
 </div>
 <svg id="tl" role="slider" aria-label="Timeline: drag across it to choose a range, drag the blue knob to move through history"
 aria-valuemin="1" aria-valuemax="{len(data.get('commits', []))}" tabindex="0"></svg>
-<div class="row sub"><span class="rng" id="rng"></span><span class="hint">Drag across the timeline to choose a range · space plays · ← → step</span>
+<div class="row sub"><span class="rng" id="rng"></span><span class="hint">Drag across the timeline to choose a range · space plays · ← → step · Esc leaves</span>
 <span class="opts"><select id="speed" aria-label="Playback speed"><option value="10">10 commits/s</option><option value="30">30 commits/s</option>
 <option value="100">100 commits/s</option><option value="300">300 commits/s</option></select>
-<button type="button" id="full">Reset range</button></span></div>
+<button type="button" id="full">Reset range</button><button type="button" class="exit" id="exit">Back to now</button></span></div>
 </footer>
 <div id="tip" hidden></div>
 <script type="application/json" id="codemap-data">{json_for_script(page)}</script>

@@ -1,4 +1,4 @@
-"""What a tracked file is, from its path alone: code, test, data, docs or media (the repo layer's colours)."""
+"""What a tracked file is, from its path alone: code, test (code under a test folder or named as a test), data, docs or media."""
 
 from __future__ import annotations
 
@@ -18,8 +18,9 @@ TEST_NAME = re.compile(r"(^test_|_test\.|\.test\.|\.spec\.)")
 def kind(path: str, code_ext: tuple[str, ...] = ()) -> str:
     name = path.rsplit("/", 1)[-1].lower()
     ext = "." + name.rsplit(".", 1)[-1] if "." in name else ""
-    if TEST_DIR.search(path) or TEST_NAME.search(name):
-        return "test"
+    source = ext in SOURCE_EXTENSIONS or path.endswith(code_ext) if code_ext else ext in SOURCE_EXTENSIONS
+    if source and (TEST_DIR.search(path) or TEST_NAME.search(name)):
+        return "test"  # test code; goldens and fixtures under tests/ are data or media below
     if ext in MEDIA:
         return "media"
     if ext in DOCS or name in ("readme", "license", "changelog"):

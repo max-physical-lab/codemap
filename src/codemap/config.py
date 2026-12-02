@@ -30,6 +30,7 @@ class Config:
     extensions: tuple[str, ...] = DEFAULT_EXTENSIONS
     units: tuple[str, ...] = ()  # glob patterns of folders the repo layer draws as one tile (a study, a dataset)
     caps: dict[str, str] = field(default_factory=dict)  # [caps]: per kind or extension, "500 lines" / "2 MB" (caps.py)
+    ignore: tuple[str, ...] = ()  # paths (folder or file) left off the map entirely: generated or vendored files nobody reads
 
 
 def parse(data: dict) -> Config:
@@ -49,7 +50,8 @@ def parse(data: dict) -> Config:
     units = tuple(str(u).strip("/") for u in data.get("units", []))
     caps = {str(k): str(v) for k, v in data.get("caps", {}).items()}
     Caps.of(caps)  # fail on a bad spec at load, not at render
-    return Config(tuple(zones), extensions, units, caps)
+    ignore = tuple(str(i).strip("/") for i in data.get("ignore", []))
+    return Config(tuple(zones), extensions, units, caps, ignore)
 
 
 def load(path: Path | None) -> Config:
@@ -60,6 +62,10 @@ def load(path: Path | None) -> Config:
     if not path.is_file():
         raise FileNotFoundError(f"codemap config not found: {path}")
     return parse(tomllib.loads(path.read_text(encoding="utf-8")))
+
+
+def ignored(path: str, cfg: Config) -> bool:
+    return any(path == i or path.startswith(i + "/") for i in cfg.ignore)
 
 
 def is_source(path: str, cfg: Config) -> bool:

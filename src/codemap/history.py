@@ -39,7 +39,7 @@ class History:
 SEP = "\x1e"  # record separator: subjects can hold anything but this
 
 
-def read(repo: Path, extensions: tuple[str, ...]) -> History:
+def read(repo: Path, extensions: tuple[str, ...], ignore: tuple[str, ...] = ()) -> History:
     out = subprocess.run(
         ["git", "-C", str(repo), "-c", "core.quotepath=off", "log", "--reverse", "--first-parent", "--diff-merges=first-parent",
          "--no-renames", "--numstat", f"--format={SEP}%H %ct %s"],
@@ -55,6 +55,8 @@ def read(repo: Path, extensions: tuple[str, ...]) -> History:
             parts = row.split("\t", 2)
             if len(parts) != 3 or parts[0] == "-" or not parts[2].endswith(extensions):
                 continue  # blank line, binary file, or not code
+            if any(parts[2] == i or parts[2].startswith(i + "/") for i in ignore):
+                continue  # the config's `ignore`
             added, deleted = int(parts[0]), int(parts[1])
             if added or deleted:  # a net-zero edit is still a touch: the page's activity layer shows it
                 i = index.setdefault(parts[2], len(paths))

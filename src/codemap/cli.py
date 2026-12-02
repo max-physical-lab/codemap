@@ -61,6 +61,8 @@ def repo_data(repo: Path, cfg: config_mod.Config, files: tuple[str, ...]) -> dic
     labels: list[str] = []
     rows = []
     for p, m in sorted(meta.items()):
+        if config_mod.ignored(p, cfg):
+            continue
         k = kind(p, cfg.extensions)
         c = caps.cap(p, k)
         if c.label not in labels:
@@ -106,12 +108,12 @@ def main(argv: list[str] | None = None) -> int:
     except FileNotFoundError as e:
         print(f"codemap: error: {e}", file=sys.stderr)
         return 2
-    files = tracked_files(args.repo)
+    files = tuple(f for f in tracked_files(args.repo) if not config_mod.ignored(f, cfg))
     for z in cfg.zones:
         for top in z.paths:
             if not any(f == top or f.startswith(top + "/") for f in files):
                 print(f"codemap: warning: zone {z.id}: {top!r} is not tracked in this repo", file=sys.stderr)
-    hist = read_history(args.repo, cfg.extensions)
+    hist = read_history(args.repo, cfg.extensions, cfg.ignore)
     idx = Index.of(tuple(sorted(set(files) | set(hist.paths))))  # paths that existed once still place old issues
     raw = json.loads(args.issues.read_text(encoding="utf-8")) if args.issues else []
     tests = None

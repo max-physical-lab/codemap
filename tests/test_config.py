@@ -24,3 +24,10 @@ def test_a_named_config_that_does_not_exist_is_an_error(tmp_path):
     with pytest.raises(FileNotFoundError):
         load(tmp_path / "codemap-typo.toml")
     assert load(None).zones == ()
+
+
+def test_ignore_matches_a_folder_or_file_by_whole_path_segment():
+    from codemap.config import ignored
+    cfg = parse({"ignore": ["typings/", "a/b.py"]})
+    assert ignored("typings/mujoco/_enums.pyi", cfg) and ignored("a/b.py", cfg)
+    assert not ignored("typings_x/a.py", cfg) and not ignored("a/b.pyc", cfg)

@@ -16,14 +16,15 @@ plist() {  # plist <label> <log> <extra keys> <program words…>
     printf '<plist version="1.0"><dict>\n<key>Label</key><string>%s</string>\n<key>ProgramArguments</key><array>\n' "$label"
     for w in "$@"; do printf '  <string>%s</string>\n' "$w"; done
     printf '</array>\n<key>EnvironmentVariables</key><dict><key>PATH</key><string>%s</string><key>CODEMAP_HOME</key><string>%s</string></dict>\n' "$path" "$root"
-    printf '%s\n<key>ProcessType</key><string>Background</string>\n' "$extra"
+    printf '%s\n' "$extra"
     printf '<key>StandardOutPath</key><string>%s</string><key>StandardErrorPath</key><string>%s</string>\n</dict></plist>\n' "$log" "$log"
   } >"$la/$label.plist"
   plutil -lint -s "$la/$label.plist"
   launchctl bootstrap "$dom" "$la/$label.plist"
 }
-plist com.codemap.build "$HOME/Library/Logs/codemap-build.log" '<key>StartInterval</key><integer>600</integer><key>RunAtLoad</key><true/>' \
+plist com.codemap.build "$HOME/Library/Logs/codemap-build.log" '<key>StartInterval</key><integer>600</integer><key>RunAtLoad</key><true/><key>ProcessType</key><string>Background</string>' \
   /bin/sh "$here/build.sh"
-plist com.codemap.serve "$HOME/Library/Logs/codemap-serve.log" '<key>KeepAlive</key><true/><key>RunAtLoad</key><true/><key>ThrottleInterval</key><integer>10</integer>' \
+plist com.codemap.serve "$HOME/Library/Logs/codemap-serve.log" '<key>KeepAlive</key><true/><key>RunAtLoad</key><true/><key>ThrottleInterval</key><integer>10</integer>'\
+'<key>ProcessType</key><string>Interactive</string>' \
   "$HOME/.local/bin/uv" run --no-project --python 3.13 python -m http.server "${bind##*:}" --bind "${bind%:*}" --directory "$root/www"
 echo "codemap host: http://$bind/ (build every 10 min; logs ~/Library/Logs/codemap-*.log)"

@@ -15,6 +15,11 @@ TEST_DIR = re.compile(r"(^|/)(tests?|__tests__|spec)/")
 TEST_NAME = re.compile(r"(^test_|_test\.|\.test\.|\.spec\.)")
 
 
+def is_test_file(path: str) -> bool:
+    """A file of test cases by its name (test_x.py, x_test.go, x.test.mjs, x.spec.ts), not a helper or fixture beside them."""
+    return bool(TEST_NAME.search(path.rsplit("/", 1)[-1].lower()))
+
+
 def kind(path: str, code_ext: tuple[str, ...] = ()) -> str:
     name = path.rsplit("/", 1)[-1].lower()
     ext = "." + name.rsplit(".", 1)[-1] if "." in name else ""

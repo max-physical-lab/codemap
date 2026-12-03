@@ -49,3 +49,12 @@ def test_a_truncated_report_is_ignored(tmp_path):
     good = _report(tmp_path, "g.xml", "2026-12-01T00:00:00", [("tests.test_a", "t", "")])
     r = load([bad, good], TRACKED, EXT)
     assert r.reports == 1 and r.files["tests/test_a.py"].state == "pass"
+
+
+def test_run_time_sums_over_a_files_cases(tmp_path):
+    p = tmp_path / "t.xml"
+    p.write_text('<?xml version="1.0"?><testsuites><testsuite timestamp="2026-12-02T00:00:00">'
+                 '<testcase classname="tests.test_a" name="x" time="1.25"/><testcase classname="tests.test_a" name="y" time="0.5"/>'
+                 '<testcase classname="tests.test_b" name="z" time="bad"/></testsuite></testsuites>')
+    r = load([p], TRACKED, EXT)
+    assert r.files["tests/test_a.py"].seconds == 1.75 and r.files["tests/test_b.py"].seconds == 0 and r.files["tests/test_b.py"].passed == 1

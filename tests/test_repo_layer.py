@@ -1,6 +1,6 @@
 import subprocess
 
-from codemap.cli import repo_data
+from codemap.cli import repo_data, page_test_files
 from codemap.config import parse
 
 
@@ -8,7 +8,7 @@ def test_sizes_binary_units_and_files_outside_the_zones(tmp_path):
     repo = tmp_path / "r"
     subprocess.run(["git", "init", "-q", str(repo)], check=True)
     files = {"host/a.py": b"x = 1\n", "bench/results/s1/README.md": b"# s1\n", "bench/results/s1/plots/p.png": b"\x89PNG\x00\x01" * 10,
-             "bench/results/s2/data.json": b"{}", "tests/test_a.py": b"from host.a import x\n", "notes.txt": b"hi\n"}
+             "bench/results/s2/data.json": b"{}", "tests/test_a.py": b"from host.a import x\n", "tests/helpers.py": b"y = 2\n", "notes.txt": b"hi\n"}
     for p, b in files.items():
         f = repo / p
         f.parent.mkdir(parents=True, exist_ok=True)
@@ -27,3 +27,5 @@ def test_sizes_binary_units_and_files_outside_the_zones(tmp_path):
     assert s1["files"] == 2 and s1["readme"] and s1["plots"] == ["plots/p.png"]
     assert d["outside"] == ["notes.txt"]
     assert d["targets"] == {"tests/test_a.py": "host"}
+    assert page_test_files(d, None) == [["tests/test_a.py", 1, "host"]]  # a helper beside the tests is no test file
+    assert page_test_files(d, {"tests/helpers.py": ["pass", 1, 0, 0, "", 0]}) == [["tests/helpers.py", 1, ""], ["tests/test_a.py", 1, "host"]]

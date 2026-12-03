@@ -147,3 +147,15 @@ test("the zoom keeps the time under the cursor fixed and stays inside the bounds
   assert.deepEqual(C.zoomWindow([0, 100], 50, 50, [0, 1000], 1), [0, 1000]);  // never longer than the bounds
   assert.deepEqual(C.zoomWindow([0, 100], 0.001, 0, [0, 1000], 10), [0, 10]);  // never shorter than minSpan
 });
+
+test("each test file sits under the code folder it exercises, in that folder's zone; zones without tests are dropped", () => {
+  const P = C.testPlacement([["tests/test_x.py", 30, "a/sub"], ["tests/js/test_x.py", 10, "a/sub"], ["tests/test_y.py", 20, "b"],
+    ["tests/test_z.py", 5, ""], ["tests/test_w.py", 5, "elsewhere/deep"], ["tests/test_empty.py", 0, "a"]], ZONES);
+  assert.deepEqual([...P.real], [["a/sub/test_x.py", "tests/test_x.py"], ["a/sub/test_x.py (2)", "tests/js/test_x.py"],
+    ["b/test_y.py", "tests/test_y.py"], ["no target/test_z.py", "tests/test_z.py"], ["elsewhere/deep/test_w.py", "tests/test_w.py"]]);
+  assert.deepEqual(P.zones.map((z) => z.id), ["one", "_outside", "_none"]);  // "two" (tests/) exercises nothing here
+  assert.deepEqual(P.zones[1].paths, ["elsewhere"]);
+  const lay = C.layout(P.lines, P.zones, null), by = Object.fromEntries(lay.tiles.map((t) => [t.path, t]));
+  assert.ok(inside(by["a/sub"], by["a/sub/test_x.py"]) && inside(by["a/sub"], by["a/sub/test_x.py (2)"]));
+  assert.equal(lay.bands.length, 3);
+});

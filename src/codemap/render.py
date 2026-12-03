@@ -93,8 +93,6 @@ svg .tile.dir.fail{{stroke:var(--fail);stroke-opacity:1;stroke-width:1.4}}
 svg .tile.k0{{fill:var(--k-code)}}svg .tile.k1{{fill:var(--k-test)}}svg .tile.k2{{fill:var(--k-data)}}svg .tile.k3{{fill:var(--k-docs)}}svg .tile.k4{{fill:var(--k-media)}}
 svg .tile.unit{{fill:var(--k-data);stroke:var(--ink);stroke-width:1}}
 svg .tile.over{{stroke:var(--fail);stroke-width:1.8}}
-svg .stripe{{pointer-events:none}}
-svg .tile.match{{stroke:var(--ink);stroke-width:1.6}}
 svg .tl.unit{{font-family:var(--sans);font-weight:600;fill:var(--ink)}}
 svg .tl,svg .cap,svg .capn,svg .across{{pointer-events:none}}
 svg .tl{{font-family:var(--mono);fill:var(--muted)}}
@@ -188,8 +186,8 @@ def _menu(meta: Meta) -> str:
 
 
 def nav(current: str) -> str:
-    """The two pages' switch: the map (index.html) and the issue timeline (issues.html)."""
-    links = (("./", "Map", "map"), ("issues.html", "Issues", "issues"))
+    """The pages' switch: the map (index.html), the issue timeline (issues.html) and the test files (tests.html)."""
+    links = (("./", "Map", "map"), ("issues.html", "Issues", "issues"), ("tests.html", "Tests", "tests"))
     return (
         '<nav class="pages" aria-label="Page">'
         + "".join(
@@ -204,11 +202,10 @@ PLAY_ICON = '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 1.5v11l9.5-
 
 
 def render(data: dict, meta: Meta) -> str:
-    """`data`: paths, commits [[time, sha, subject, [path index, delta, ...]]], zones, issues, tests ({files, newest} or None),
-    commitUrl. The page lays the map out itself (core.js) at whatever commit the playhead is on."""
-    tests = data.get("tests") or {}
-    page = dict(data, repo=meta.repo, tests=tests.get("files") or None, testsNewest=tests.get("newest", ""),
-                built={"sha": meta.sha, "at": meta.generated.isoformat()})
+    """`data`: paths, commits [[time, sha, subject, [path index, delta, ...]]], zones, issues, repoLayer, commitUrl. The page lays the
+    map out itself (core.js) at whatever commit the playhead is on. Test results belong to the tests page (testmap.py)."""
+    page = {k: v for k, v in data.items() if k not in ("tests", "testFiles")}
+    page.update(repo=meta.repo, built={"sha": meta.sha, "at": meta.generated.isoformat()})
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -223,7 +220,7 @@ def render(data: dict, meta: Meta) -> str:
 <div class="bar">
 {nav("map")}
 <div class="grp"><span class="label">Layer</span>
-<span class="seg" role="group" aria-label="Map layer"><button type="button" id="layer-activity" aria-pressed="true">Activity</button><button type="button" id="layer-tests" aria-pressed="false">Tests</button><button type="button" id="layer-repo" aria-pressed="false">Repo</button></span>
+<span class="seg" role="group" aria-label="Map layer"><button type="button" id="layer-activity" aria-pressed="true">Activity</button><button type="button" id="layer-repo" aria-pressed="false">Repo</button></span>
 <button type="button" class="hbtn" id="history" aria-pressed="false"><svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.6"/><path d="M7 3.8V7l2.2 1.6"/></svg>History</button></div>
 <div class="grp end"><span class="label">Display</span>
 <label class="opt"><input type="checkbox" id="done"> Completed issues</label>

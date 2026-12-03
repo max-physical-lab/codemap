@@ -303,5 +303,26 @@
     return [from, from + span];
   }
 
-  globalThis.codemapCore = { placeDots, zoneOf, touchIndex, lastTouch, totals, heat, makeState, seek, linesMap, tree, collapse, squarify, layout, rankOf, target, issuesAt, under, lookback, openSeries, flow, packLanes, zoomWindow };
+  // ---- the tests page: each test file under the code folder it exercises (the folder it imports most), in that folder's zone ----
+  // tests: [[path, size, target]] (target "" = imports no repo code); the layout then runs on virtual paths target/name.
+  // Returns { lines: virtual path -> size, real: virtual path -> test path, zones: those holding a test, plus the catch-all bands }.
+  const NO_TARGET = "no target";
+  function testPlacement(tests, zones) {
+    const lines = new Map(), real = new Map(), outside = new Set();
+    for (const [p, n, tg] of tests) {
+      if (!(n > 0)) continue;
+      const home = tg || NO_TARGET, base = p.slice(p.lastIndexOf("/") + 1);
+      if (tg && !zoneOf(zones, tg)) outside.add(tg.split("/")[0]);
+      let v = home + "/" + base;
+      for (let k = 2; real.has(v); k++) v = `${home}/${base} (${k})`; // two test files of one name exercising one folder
+      lines.set(v, n); real.set(v, p);
+    }
+    const all = [...zones];
+    if (outside.size) all.push({ id: "_outside", caption: "Code outside the zones", paths: [...outside].sort(), exclude: [] });
+    all.push({ id: "_none", caption: "Imports no repo code", paths: [NO_TARGET], exclude: [] });
+    const used = new Set([...lines.keys()].map((v) => zoneOf(all, v)));
+    return { lines, real, zones: all.filter((z) => used.has(z)) };
+  }
+
+  globalThis.codemapCore = { testPlacement, placeDots, zoneOf, touchIndex, lastTouch, totals, heat, makeState, seek, linesMap, tree, collapse, squarify, layout, rankOf, target, issuesAt, under, lookback, openSeries, flow, packLanes, zoomWindow };
 })();

@@ -19,6 +19,7 @@ class FileResult:
     failed: int = 0  # failures and errors
     skipped: int = 0
     when: str = ""  # the report's timestamp (ISO 8601)
+    seconds: float = 0.0  # summed over its test cases (JUnit `time`)
 
     @property
     def state(self) -> str:
@@ -80,6 +81,10 @@ def load(paths: list[Path], tracked: frozenset[str], extensions: tuple[str, ...]
                 if f is None:
                     continue  # its file is not tracked here (renamed or deleted since)
                 r = seen.setdefault(f, FileResult(when=when))
+                try:
+                    r.seconds += float(case.get("time") or 0)
+                except ValueError:
+                    pass  # a malformed time says nothing about the verdict
                 if case.find("failure") is not None or case.find("error") is not None:
                     r.failed += 1
                 elif case.find("skipped") is not None:

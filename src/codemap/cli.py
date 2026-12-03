@@ -15,10 +15,11 @@ from . import config as config_mod
 from .history import read as read_history
 from .place import Index, issue_paths
 from .render import Meta, render
+from .testmap import render_tests
 from .timeline import render_timeline
 from .results import load as load_results
 from .caps import Caps
-from .kinds import KINDS, MEDIA, kind
+from .kinds import KINDS, MEDIA, is_test_file, kind
 from .scan import files_meta
 from .scan import tracked as tracked_files
 from .targets import targets
@@ -83,6 +84,13 @@ def repo_data(repo: Path, cfg: config_mod.Config, files: tuple[str, ...]) -> dic
             "targets": targets(repo, tests, frozenset(files))}
 
 
+def page_test_files(repo_layer: dict, verdicts: dict | None) -> list[list]:
+    """The tests page's tiles: every test file (by its name, or because a report ran it) as [path, lines, the code folder it exercises]."""
+    ran = verdicts or {}
+    return [[r[0], r[4] or 0, repo_layer["targets"].get(r[0], "")] for r in repo_layer["files"]
+            if KINDS[r[2]] == "test" and (is_test_file(r[0]) or r[0] in ran)]
+
+
 def _full_sha(repo: Path) -> str:
     out = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, text=True)
     return out.stdout.strip() or "HEAD"
@@ -121,7 +129,8 @@ def main(argv: list[str] | None = None) -> int:
     tests = None
     if args.junit is not None:
         res = load_results(sorted(args.junit), frozenset(files), cfg.extensions)
-        tests = {"files": {f: [r.state, r.passed, r.failed, r.skipped, r.when] for f, r in res.files.items()}, "newest": res.newest}
+        tests = {"files": {f: [r.state, r.passed, r.failed, r.skipped, r.when, round(r.seconds, 3)] for f, r in res.files.items()},
+                 "newest": res.newest, "reports": res.reports}
         print(f"codemap: {res.reports} test reports, {len(res.files)} test files with a verdict", file=sys.stderr)
 
     repo_name = os.environ.get("GITHUB_REPOSITORY") or args.repo.resolve().name
@@ -130,6 +139,7 @@ def main(argv: list[str] | None = None) -> int:
             "zones": [{"id": z.id, "caption": z.caption, "paths": list(z.paths), "exclude": list(z.exclude)} for z in cfg.zones],
             "issues": issues_data(raw, idx), "tests": tests, "commitUrl": f"https://github.com/{repo_name}/commit/",
             "treeUrl": f"https://github.com/{repo_name}/tree/{_full_sha(args.repo)}/", "repoLayer": repo_data(args.repo, cfg, files)}
+    data["testFiles"] = page_test_files(data["repoLayer"], tests and tests["files"])
     if not data["commits"]:
         print("codemap: error: no commits in the checkout's history", file=sys.stderr)
         return 2
@@ -138,6 +148,7 @@ def main(argv: list[str] | None = None) -> int:
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "index.html").write_text(render(data, meta), encoding="utf-8")
     (args.out / "issues.html").write_text(render_timeline(data, meta), encoding="utf-8")  # the issues' timeline page
+    (args.out / "tests.html").write_text(render_tests(data, meta), encoding="utf-8")  # the test files, by the code they exercise
     missing = config_mod.uncovered(cfg, list(files))
     if missing:  # a new top-level folder no zone lists would silently drop off the map: fail, so the list gets updated
         print(f"codemap: error: code outside every zone (add to a zone in the config): {', '.join(missing)}", file=sys.stderr)

@@ -1,4 +1,4 @@
-// The page: the map now (or at the playhead in History mode), three layers, hover cards, and the History dock.
+// The page: the map now (or at the playhead in History mode), two layers, hover cards, and the History dock.
 "use strict";
 (function () {
   const C = globalThis.codemapCore;
@@ -26,7 +26,6 @@
   const kAtTime = (t) => { let lo = 0, hi = N - 1; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (T[mid] <= t) lo = mid; else hi = mid - 1; } return lo; };
   const touches = C.touchIndex(D.paths.length, commits), pathIdx = new Map(D.paths.map((p, i) => [p, i]));
   const total = C.totals(commits);
-  const hasTests = !!(D.tests && Object.keys(D.tests).length);
 
   // ---- repo layer: every file at the newest commit; area = size over its kind's cap (1 = at the cap) ----
   const RL = D.repoLayer || { files: [], caps: [], units: [], outside: [], targets: {} };
@@ -52,7 +51,7 @@
 
   const view = { history: false, range: [0, N - 1], cursor: N - 1, playing: false, speed: store.get("speed", 30),
                  done: store.get("done", false), dot: store.get("dot", 1), layer: store.get("layer", "activity") };
-  const layerOk = { activity: true, tests: hasTests || Object.keys(RL.targets).length > 0, repo: RL.files.length > 0 };
+  const layerOk = { activity: true, repo: RL.files.length > 0 };
   if (!layerOk[view.layer]) view.layer = "activity";
   const state = C.makeState(D.paths.length);
   let rank = null;
@@ -80,25 +79,15 @@
     for (const e of open) by[sevOf(e.issue.s)]++;
     const split = SEV.map((s) => `<span><i style="background:var(--${s})"></i>${by[s]} ${s}</span>`).join("") +
       (view.done ? `<span><i class="ring"></i>${D.issues.filter((i) => i.c != null && i.d).length} completed</span>` : "");
-    let html = `<div class="fig"><span class="label">Open issues</span><span class="n">${open.length}</span><span class="d">${split}</span></div>`;
-    if (hasTests) {
-      let f = 0, p = 0;
-      for (const r of Object.values(D.tests)) { p += r[1]; f += r[2]; }
-      html += `<div class="fig"><span class="label">Failing tests</span><span class="n${f ? " bad" : ""}">${num(f)}</span>` +
-        `<span class="d"><span>of ${num(f + p)} run</span></span></div>`;
-    }
-    $("stats").innerHTML = html;
+    $("stats").innerHTML = `<div class="fig"><span class="label">Open issues</span><span class="n">${open.length}</span><span class="d">${split}</span></div>`;
   }
   function drawLegend() {
     let layer;
-    if (view.layer === "tests") {
-      layer = `<span><b style="background:var(--pass);opacity:.45"></b>pass</span><span><b style="background:var(--fail)"></b>fail</span>` +
-        `<span>left edge = the zone of the code it tests</span>`;
-    } else if (view.layer === "repo") {
+    if (view.layer === "repo") {
       layer = KINDS.map((k) => `<span><b style="background:var(--k-${k})"></b>${k}</span>`).join("") +
         `<span><b class="out"></b>over its cap</span><span>area = size ÷ cap for its type</span>`;
     } else layer = `<span>earlier<span class="ramp"></span>just changed</span>`;
-    const name = { activity: "Activity", tests: "Tests", repo: "Repo" }[view.layer];
+    const name = { activity: "Activity", repo: "Repo" }[view.layer];
     $("legend").innerHTML = `<span class="label">${name}</span>${layer}`; // issue colours: the counts in the header are their key
   }
 
@@ -113,20 +102,12 @@
       (r >= 6 ? `<text class="dn${ring ? " ring " + s : ""}" x="${cx.toFixed(1)}" y="${(cy + r * 0.34).toFixed(1)}" text-anchor="middle" ` +
         `style="font-size:${(r * 0.92).toFixed(1)}px">${i.n}</text>` : "") + "</a>";
   }
-  function testCell(path) {
-    const r = D.tests && D.tests[path];
-    if (!r || view.cursor !== N - 1) return { rows: [], tags: [] };
-    const said = [[r[2], "failed"], [r[1], "passed"], [r[3], "skipped"]].filter((x) => x[0]).map((x) => x[0] + " " + x[1]).join(", ");
-    return { rows: [["Tests", said], ["Report", (r[4] || "").slice(0, 16).replace("T", " ")]], tags: r[0] === "fail" ? [["failing", "bad"]] : [] };
-  }
   function codeCard(t) {
     const [dir, name] = split(t.path);
     if (t.dir) return { title: name + "/", sub: dir, rows: [["Lines", num(t.lines)]] };
     const i = pathIdx.get(t.path), last = i == null ? -1 : C.lastTouch(touches[i], view.cursor);
     const ago = last < 0 ? "" : view.cursor - last ? `${num(view.cursor - last)} commits before` : "in this commit";
-    const tc = testCell(t.path), tg = RL.targets[t.path];
-    return { title: name, sub: dir, rows: [["Lines", num(t.lines)], ["Last change", last < 0 ? "" : stamp(commits[last][0])], ["", ago],
-      ...tc.rows, ["Tests code in", tg ? tg + "/" : ""]], tags: tc.tags };
+    return { title: name, sub: dir, rows: [["Lines", num(t.lines)], ["Last change", last < 0 ? "" : stamp(commits[last][0])], ["", ago]] };
   }
   function repoCard(t) {
     const u = units.get(t.top);
@@ -146,18 +127,13 @@
              ["Cap", `${r.cap} · ${pct}% used`]],
       tags: r.weight > 1 ? [["over its cap", "bad"], ...(r.binary || r.kind >= 2 ? [["Git LFS candidate", ""]] : [["split it", ""]])] : [] };
   }
-  function dirFails(t) {
-    const pre = t.top + "/";
-    for (const f in D.tests) if (D.tests[f][0] === "fail" && f.startsWith(pre)) return true;
-    return false;
-  }
   function draw() {
     cards = [];
     C.seek(state, commits, view.cursor);
-    const repoOn = view.layer === "repo", testsLayer = view.layer === "tests";
+    const repoOn = view.layer === "repo";
     const zones = repoOn ? repoZones : D.zones;
     const lay = repoOn ? C.layout(repoSizes, repoZones, null) : C.layout(C.linesMap(D.paths, state.lines), D.zones, rank);
-    const now = view.history ? T[view.cursor] : Infinity, latest = view.cursor === N - 1, testsOn = testsLayer && latest && hasTests;
+    const now = view.history ? T[view.cursor] : Infinity;
     const r = 9.5 * view.dot, step = 21 * view.dot, k = view.cursor, tk = tau();
     const items = [], across = [], byN = new Map();
     for (const e of C.issuesAt(D.issues, now, view.history ? T[view.range[0]] : 0, view.done)) {
@@ -182,7 +158,7 @@
         `<text class="capn" x="${b.x + b.w}" y="${(b.y + 17).toFixed(1)}" text-anchor="end">${amount}</text>`);
     });
     for (const t of lay.tiles) {
-      let cls = t.dir ? "dir" : "mod", extra = "", wrapA = null;
+      let cls = t.dir ? "dir" : "mod", wrapA = null;
       const after = [];
       let info;
       if (repoOn) {
@@ -191,24 +167,13 @@
         else if (!t.dir) { const ri = repoInfo.get(t.path); if (ri) cls += ` k${ri.kind}${ri.weight > 1 ? " over" : ""}`; }
       } else {
         info = codeCard(t);
-        if (testsLayer) {
-          if (testsOn) {
-            if (t.dir) { if (dirFails(t)) cls += " fail"; }
-            else if (D.tests[t.path] && D.tests[t.path][0] !== "skip") cls += " " + D.tests[t.path][0];
-          }
-          const tg = !t.dir && RL.targets[t.path];
-          if (tg) {
-            const zi = zoneIdx(D.zones, tg);
-            extra = ` data-target="${esc(tg)}"`;
-            if (zi >= 0) after.push(`<rect class="stripe" x="${t.x.toFixed(1)}" y="${t.y.toFixed(1)}" width="${Math.min(3, t.w / 2).toFixed(1)}" height="${t.h.toFixed(1)}" style="fill:${zc(zi)}"/>`);
-          }
-        } else if (!t.dir) {
+        if (!t.dir) {
           const i = pathIdx.get(t.path), h = i == null ? 0 : C.heat(k - C.lastTouch(touches[i], k), tk);
           if (h > 0.04) after.push(`<rect class="glow" x="${t.x.toFixed(1)}" y="${t.y.toFixed(1)}" width="${t.w.toFixed(1)}" height="${t.h.toFixed(1)}" rx="1" fill-opacity="${(0.12 + 0.8 * h).toFixed(2)}"/>`);
         }
       }
       const rect = `<rect class="tile ${cls} d${Math.min(t.depth, 3)}" x="${t.x.toFixed(1)}" y="${t.y.toFixed(1)}" width="${t.w.toFixed(1)}" ` +
-        `height="${t.h.toFixed(1)}" rx="${t.dir ? 2 : 1}" data-top="${esc(t.top)}"${extra}${card(info)}/>`;
+        `height="${t.h.toFixed(1)}" rx="${t.dir ? 2 : 1}"${card(info)}/>`;
       out.push(wrapA ? `<a href="${esc(wrapA)}" target="_blank" rel="noopener">${rect}</a>` : rect, ...after);
       const isUnit = cls.includes("unit"), fs = (t.dir && t.depth === 1) || isUnit ? 11 : t.dir ? 10 : 9;
       if (t.w > t.name.length * fs * 0.6 + 6 && t.h > fs + 4)
@@ -243,26 +208,11 @@
     for (const a of ["x", "y", "width", "height", "rx"]) hl.setAttribute(a, el.getAttribute(a) || 0);
     el.parentNode.appendChild(hl);
   }
-  let matched = [];
-  function unmatch() { for (const m of matched) m.classList.remove("match"); matched = []; }
-  function matchTests(el, c) {
-    unmatch();
-    const top = el.getAttribute("data-top");
-    if (view.layer !== "tests" || !top || el.hasAttribute("data-target")) return c;
-    for (const t of svg.querySelectorAll("[data-target]")) {
-      const g = t.getAttribute("data-target");
-      if (g === top || g.startsWith(top + "/") || top.startsWith(g + "/")) { t.classList.add("match"); matched.push(t); }
-    }
-    if (!matched.length) return c;
-    const names = matched.map((m) => split(m.getAttribute("data-top"))[1]).sort();
-    return { ...c, tags: [...(c.tags || []), [`${matched.length} test files outlined`, "link"]],
-             list: "Tested by: " + names.slice(0, 8).join(", ") + (names.length > 8 ? ` +${names.length - 8} more` : "") };
-  }
-  function hide() { tip.hidden = true; hl.remove(); unmatch(); }
+  function hide() { tip.hidden = true; hl.remove(); }
   function show(el, e) {
     const c = cards[+el.getAttribute("data-c")];
     if (!c) return hide();
-    tip.innerHTML = cardHtml(matchTests(el, c));
+    tip.innerHTML = cardHtml(c);
     tip.hidden = false; placeTip(e); mark(el);
   }
   const target = (e) => e.target.closest("[data-c]");
@@ -399,12 +349,12 @@
     $("dock").hidden = !on;
     if (on) { if (view.layer !== "activity") setLayer("activity", false); ticks = null; view.range = [startOf(store.get("window", N)), N - 1]; rerank(); view.cursor = N - 1; }
     else { view.range = [0, N - 1]; view.cursor = N - 1; rank = null; rerank(); }
-    for (const l of ["tests", "repo"]) $("layer-" + l).disabled = on || !layerOk[l];
+    $("layer-repo").disabled = on || !layerOk.repo;
     draw();
   }
   function setLayer(l, redraw = true) {
     view.layer = l; store.set("layer", l);
-    for (const x of ["activity", "tests", "repo"]) $("layer-" + x).setAttribute("aria-pressed", String(l === x));
+    for (const x of ["activity", "repo"]) $("layer-" + x).setAttribute("aria-pressed", String(l === x));
     if (redraw) draw();
   }
 
@@ -418,7 +368,7 @@
   $("done").addEventListener("change", (e) => { view.done = e.target.checked; store.set("done", view.done); drawStats(); draw(); });
   $("dot").value = String(view.dot);
   $("dot").addEventListener("input", (e) => { view.dot = +e.target.value; store.set("dot", view.dot); draw(); });
-  for (const l of ["activity", "tests", "repo"]) {
+  for (const l of ["activity", "repo"]) {
     $("layer-" + l).addEventListener("click", () => setLayer(l));
     if (!layerOk[l]) { $("layer-" + l).disabled = true; $("layer-" + l).title = "No data for this layer"; }
   }

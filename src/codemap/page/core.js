@@ -242,5 +242,41 @@
     };
   }
 
-  globalThis.codemapCore = { placeDots, zoneOf, touchIndex, lastTouch, totals, heat, makeState, seek, linesMap, tree, collapse, squarify, layout, rankOf, target, issuesAt, under, lookback };
+
+  // ---- issue timeline (issues.html): open counts over time and the window's flow, from each issue's opened/closed times ----
+  const sevKey = (s) => (s === "high" || s === "mid" ? s : "low");
+  function openSeries(issues, end) {
+    // steps [t, high, mid, low]: the open count by severity from t on, one step per open or close up to `end`
+    const ev = [];
+    for (const i of issues) {
+      ev.push([i.o, 1, sevKey(i.s)]);
+      if (i.c != null && i.c <= end) ev.push([i.c, -1, sevKey(i.s)]);
+    }
+    ev.sort((a, b) => a[0] - b[0] || a[1] - b[1]); // a close before an open at the same second
+    const n = { high: 0, mid: 0, low: 0 }, out = [];
+    for (const [t, d, s] of ev) {
+      if (t > end) break;
+      n[s] += d;
+      const row = [t, n.high, n.mid, n.low];
+      if (out.length && out[out.length - 1][0] === t) out[out.length - 1] = row; else out.push(row);
+    }
+    return out;
+  }
+  function flow(issues, from, to) {
+    // in (from, to]: opened, resolved (closed as completed), dropped (closed another way); the median time an issue
+    // resolved in the window took, in seconds (null with none)
+    let opened = 0, resolved = 0, dropped = 0;
+    const took = [];
+    for (const i of issues) {
+      if (i.o > from && i.o <= to) opened++;
+      if (i.c != null && i.c > from && i.c <= to) {
+        if (i.d) { resolved++; took.push(i.c - i.o); } else dropped++;
+      }
+    }
+    took.sort((a, b) => a - b);
+    const m = took.length, median = m ? (m % 2 ? took[(m - 1) / 2] : (took[m / 2 - 1] + took[m / 2]) / 2) : null;
+    return { opened, resolved, dropped, median };
+  }
+
+  globalThis.codemapCore = { placeDots, zoneOf, touchIndex, lastTouch, totals, heat, makeState, seek, linesMap, tree, collapse, squarify, layout, rankOf, target, issuesAt, under, lookback, openSeries, flow };
 })();

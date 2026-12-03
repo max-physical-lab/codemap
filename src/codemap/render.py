@@ -149,6 +149,10 @@ padding:10px 12px;font:12.5px/1.4 var(--sans);width:max-content;max-width:min(34
 #tip .tag.bad,#tip .tag.high{{border-color:var(--fail);color:var(--fail)}}#tip .tag.mid{{border-color:var(--mid);color:var(--mid)}}
 #tip .tag.link{{border-color:var(--accent);color:var(--accent)}}
 #tip .tc-l{{margin-top:8px;padding-top:7px;border-top:1px solid var(--rule);font-size:11.5px;color:var(--ink2);overflow-wrap:anywhere}}
+.pages{{display:inline-flex;height:30px;border:1px solid var(--rule);border-radius:7px;overflow:hidden}}
+.pages a{{display:inline-flex;align-items:center;padding:0 13px;color:var(--ink2);text-decoration:none;font-size:13px}}
+.pages a+a{{border-left:1px solid var(--rule)}}
+.pages a[aria-current="page"]{{background:var(--ink);color:var(--bg)}}
 .sub .exit{{border:1px solid var(--rule)!important;border-radius:6px;padding:2px 10px!important;color:var(--ink)!important}}
 .sub .rng{{white-space:nowrap}}
 @media (max-width:720px){{.top{{position:static}}.mast{{align-items:flex-start;flex-direction:column}}.figs{{width:100%}}
@@ -181,6 +185,19 @@ def _menu(meta: Meta) -> str:
     return f'<select id="repo" aria-label="Repository" onchange="location.href=this.value">{opts}</select>'
 
 
+def nav(current: str) -> str:
+    """The two pages' switch: the map (index.html) and the issue timeline (issues.html)."""
+    links = (("./", "Map", "map"), ("issues.html", "Issues", "issues"))
+    return (
+        '<nav class="pages" aria-label="Page">'
+        + "".join(
+            f'<a href="{href}"{" aria-current=page" if key == current else ""}>{label}</a>'
+            for href, label, key in links
+        )
+        + "</nav>"
+    )
+
+
 PLAY_ICON = '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 1.5v11l9.5-5.5z"/></svg>'
 
 
@@ -202,6 +219,7 @@ def render(data: dict, meta: Meta) -> str:
 <div class="figs" id="stats"></div>
 </div>
 <div class="bar">
+{nav("map")}
 <div class="grp"><span class="label">Layer</span>
 <span class="seg" role="group" aria-label="Map layer"><button type="button" id="layer-activity" aria-pressed="true">Activity</button><button type="button" id="layer-tests" aria-pressed="false">Tests</button><button type="button" id="layer-repo" aria-pressed="false">Repo</button></span>
 <button type="button" class="hbtn" id="history" aria-pressed="false"><svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.6"/><path d="M7 3.8V7l2.2 1.6"/></svg>History</button></div>

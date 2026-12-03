@@ -49,3 +49,40 @@ def test_test_results_reach_the_page_only_when_given():
     with_tests = page(render(dict(DATA, tests={"files": files, "newest": "2026-12-02T01:00:00+00:00"}), META))
     assert with_tests["tests"] == files and with_tests["testsNewest"].startswith("2026-12-02")
     assert page(render(DATA, META))["tests"] is None
+
+
+def test_the_issue_timeline_is_its_own_page_with_the_issues_and_the_page_switch():
+    from codemap.timeline import render_timeline
+
+    doc = render_timeline(DATA, META)
+    p = Tags()
+    p.feed(doc)
+    assert (
+        len(p.scripts) == 3
+        and not any("src" in s for s in p.scripts)
+        and "<link " not in doc
+    )
+    assert (
+        "<title>Issues · r</title>" in doc
+        and '<a href="issues.html" aria-current=page>Issues</a>' in doc
+    )
+    page = json.loads(
+        re.search(r'id="codemap-data">(.*?)</script>', doc, re.S).group(1)
+    )
+    assert page["issues"] == [
+        {
+            "n": 7,
+            "t": "</script> bug",
+            "u": "https://example.test/7",
+            "s": "high",
+            "o": 1,
+            "c": None,
+            "d": False,
+        }
+    ]
+    assert page["built"]["at"].startswith(
+        "2026-12-02T09:30"
+    )  # open issues run to the build time
+    assert '<a href="./" aria-current=page>Map</a>' in render(
+        DATA, META
+    )  # the map links to it

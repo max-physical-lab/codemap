@@ -108,3 +108,14 @@ test("the look-back scale puts now at 0 and the first commit at 1, a decade per 
   assert.ok(L.ticks(0.12).every((b, i, a) => i === 0 || L.u(1000 - b) - L.u(1000 - a[i - 1]) >= 0.12));
   assert.equal(C.lookback(1).u(0), 0); assert.equal(C.lookback(1).k(0.5), 0);
 });
+
+test("the open series steps by severity and a close comes before an open at the same time", () => {
+  const issues = [{ o: 10, c: 30, s: "high", d: true }, { o: 20, c: null, s: "mid" }, { o: 30, c: 40, s: "low", d: false }, { o: 50, c: 90, s: "x", d: true }];
+  assert.deepEqual(C.openSeries(issues, 60), [[10, 1, 0, 0], [20, 1, 1, 0], [30, 0, 1, 1], [40, 0, 1, 0], [50, 0, 1, 1]]);
+});
+
+test("the flow counts a window's openings and closings and the median time to resolve", () => {
+  const issues = [{ o: 0, c: 100, d: true }, { o: 10, c: 40, d: true }, { o: 20, c: 60, d: false }, { o: 70, c: null }, { o: 5, c: 300, d: true }];
+  assert.deepEqual(C.flow(issues, 0, 100), { opened: 4, resolved: 2, dropped: 1, median: 65 });
+  assert.equal(C.flow([], 0, 1).median, null);
+});

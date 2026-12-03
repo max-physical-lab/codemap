@@ -15,6 +15,7 @@ from . import config as config_mod
 from .history import read as read_history
 from .place import Index, issue_paths
 from .render import Meta, render
+from .timeline import render_timeline
 from .results import load as load_results
 from .caps import Caps
 from .kinds import KINDS, MEDIA, kind
@@ -135,6 +136,7 @@ def main(argv: list[str] | None = None) -> int:
     meta = Meta(repo_name, _sha(args.repo), datetime.now(timezone.utc).replace(microsecond=0), sites)
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "index.html").write_text(render(data, meta), encoding="utf-8")
+    (args.out / "issues.html").write_text(render_timeline(data, meta), encoding="utf-8")  # the issues' timeline page
     missing = config_mod.uncovered(cfg, list(files))
     if missing:  # a new top-level folder no zone lists would silently drop off the map: fail, so the list gets updated
         print(f"codemap: error: code outside every zone (add to a zone in the config): {', '.join(missing)}", file=sys.stderr)

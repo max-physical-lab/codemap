@@ -101,6 +101,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--junit", type=Path, nargs="*", default=None,
                     help="JUnit XML reports; each test file shows the newest report that ran it")
     ap.add_argument("--sites", default="", help="comma-separated repo names of the same owner that publish a code map (the menu)")
+    ap.add_argument("--site-base", default="", help="URL prefix of the sites in the menu (default: the owner's GitHub Pages; '../' when one host serves them side by side)")
     ap.add_argument("--out", type=Path, default=Path("codemap-out"), help="output directory; writes index.html")
     args = ap.parse_args(argv)
 
@@ -133,7 +134,7 @@ def main(argv: list[str] | None = None) -> int:
         print("codemap: error: no commits in the checkout's history", file=sys.stderr)
         return 2
     sites = tuple(s for s in args.sites.split(",") if s.strip())
-    meta = Meta(repo_name, _sha(args.repo), datetime.now(timezone.utc).replace(microsecond=0), sites)
+    meta = Meta(repo_name, _sha(args.repo), datetime.now(timezone.utc).replace(microsecond=0), sites, args.site_base)
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "index.html").write_text(render(data, meta), encoding="utf-8")
     (args.out / "issues.html").write_text(render_timeline(data, meta), encoding="utf-8")  # the issues' timeline page

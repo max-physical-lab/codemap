@@ -1,3 +1,4 @@
+import dataclasses
 import json
 import re
 from datetime import datetime, timezone
@@ -38,6 +39,11 @@ def test_the_repo_menu_lists_the_sites_and_selects_this_repo():
     assert '<option value="https://o.github.io/other/">other</option>' in doc
     assert '<option value="https://o.github.io/r/" selected>r</option>' in doc
 
+
+
+def test_the_repo_menu_on_one_host_links_the_sites_beside_it():
+    doc = render(DATA, dataclasses.replace(META, site_base="../"))
+    assert '<option value="../other/">other</option>' in doc and '<option value="../r/" selected>r</option>' in doc
 
 def test_json_cannot_close_its_script_element():
     assert "</" not in json_for_script({"x": "</script><script>alert(1)</script>"})

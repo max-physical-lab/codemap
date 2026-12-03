@@ -166,6 +166,7 @@ class Meta:
     sha: str
     generated: datetime
     sites: tuple[str, ...] = field(default_factory=tuple)  # the owner's repos that publish a code map (the repo menu)
+    site_base: str = ""  # where the sites live: "" = each on the owner's GitHub Pages; else a prefix ("../" for one host serving them side by side)
 
 
 def _asset(name: str) -> str:
@@ -180,7 +181,8 @@ def json_for_script(data: dict) -> str:
 def _menu(meta: Meta) -> str:
     owner, _, name = meta.repo.partition("/")
     names = sorted(set(meta.sites) | {name})
-    opts = "".join(f'<option value="https://{escape(owner.lower(), quote=True)}.github.io/{escape(n, quote=True)}/"'
+    base = meta.site_base or f"https://{owner.lower()}.github.io/"
+    opts = "".join(f'<option value="{escape(base + n, quote=True)}/"'
                    f'{" selected" if n == name else ""}>{escape(n)}</option>' for n in names)
     return f'<select id="repo" aria-label="Repository" onchange="location.href=this.value">{opts}</select>'
 

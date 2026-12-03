@@ -1,0 +1,2 @@
+# owner/repo of every repo whose code map felix builds and serves (http://100.118.39.104:8740/<repo>/); each needs .github/codemap.toml
+max-physical-lab/stewart-platform-2-0

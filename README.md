@@ -24,6 +24,10 @@ So an issue only lands on the map if its text names a path. **When you file an i
 
 Inputs: `config`, `output`, `test-workflow`, `test-artifact`, `test-days`. See `action.yml`.
 
+## On felix (tailnet only)
+
+GitHub Pages and Actions stopped when GitHub flagged the org (2026-12-03), so felix builds and serves the same pages: **http://100.118.39.104:8740/** (Tailscale only). `deploy/felix/build.sh` runs every 10 min (launchd `com.codemap.build`): for each repo in `deploy/felix/sites` it moves its own clone (`~/codemap-sites/repos`) to origin's default branch, reads the issues with `gh`, and renders again only when the commit, the issues or this checkout changed; `com.codemap.serve` serves `~/codemap-sites/www`. Install or reinstall on felix: `sh deploy/felix/install.sh` (`uninstall` removes both jobs). The tests layer is empty there until a test runner leaves JUnit reports somewhere felix can read. Logs: `~/Library/Logs/codemap-{build,serve}.log`.
+
 ## How it works
 
 - `history.py`: one `git log --first-parent --numstat` pass gives every commit's added/deleted lines per code file; summing from the root reproduces each file's line count at every commit (checked equal to the working tree). Merges count as their first-parent diff.

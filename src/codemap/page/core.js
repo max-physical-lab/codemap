@@ -278,5 +278,30 @@
     return { opened, resolved, dropped, median };
   }
 
-  globalThis.codemapCore = { placeDots, zoneOf, touchIndex, lastTouch, totals, heat, makeState, seek, linesMap, tree, collapse, squarify, layout, rankOf, target, issuesAt, under, lookback, openSeries, flow };
+  function packLanes(bars, gap) {
+    // bars [[start, end], ...] (start <= end) → { lane: each bar's lane, lanes: the count }: sorted by start, each bar takes the first lane
+    // whose last bar ended at least `gap` before it starts, else a new lane. In start order this greedy is optimal for intervals: the lane
+    // count is the most bars that overlap at one point (each widened by `gap` at its end).
+    const order = bars.map((_, k) => k).sort((p, q) => bars[p][0] - bars[q][0] || bars[p][1] - bars[q][1] || p - q);
+    const lane = new Array(bars.length), last = [];
+    for (const k of order) {
+      let j = last.findIndex((e) => e + gap <= bars[k][0]);
+      if (j < 0) { j = last.length; last.push(0); }
+      last[j] = bars[k][1];
+      lane[k] = j;
+    }
+    return { lane, lanes: last.length };
+  }
+  function zoomWindow(win, factor, at, bounds, minSpan) {
+    // the window [from, to] scaled by `factor` (< 1 zooms in) about time `at`, then kept inside bounds [lo, hi]: never shorter than
+    // minSpan, never longer than the bounds, shifted (not squeezed) back inside when it runs past an edge
+    const [lo, hi] = bounds, full = hi - lo;
+    const span = Math.min(full, Math.max(minSpan, (win[1] - win[0]) * factor));
+    const k = win[1] > win[0] ? (at - win[0]) / (win[1] - win[0]) : 1;
+    let from = at - k * span;
+    from = Math.min(Math.max(from, lo), hi - span);
+    return [from, from + span];
+  }
+
+  globalThis.codemapCore = { placeDots, zoneOf, touchIndex, lastTouch, totals, heat, makeState, seek, linesMap, tree, collapse, squarify, layout, rankOf, target, issuesAt, under, lookback, openSeries, flow, packLanes, zoomWindow };
 })();

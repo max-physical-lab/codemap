@@ -1,4 +1,5 @@
-// issues.html: the open count over time (stacked by severity) and one row per issue from opened to closed, on one time axis.
+// issues.html: the open count over time (stacked by severity) and every issue as a bar from opened to closed, packed into shared lanes,
+// on one time axis that zooms (wheel, pinch) and pans (drag); the window opens on the last 24 h.
 "use strict";
 (function () {
   const C = globalThis.codemapCore;
@@ -19,7 +20,12 @@
     set(k, v) { try { localStorage.setItem("codemap:issues:" + k, JSON.stringify(v)); } catch (e) { /* storage blocked: memory only */ } },
   };
   const issues = D.issues.map((i) => ({ ...i, s: sevOf(i.s), end: i.c == null ? NOW : i.c }));
-  const view = { status: store.get("status", "all"), sev: store.get("sev", SEV), range: store.get("range", 0), sort: store.get("sort", "o") };
+  const view = { status: store.get("status", "all"), sev: store.get("sev", SEV) };
+  // the time window: its length is remembered, its end is now at every load; bounds = the first issue (less a margin) to just past now
+  const FIRST = Math.min(NOW - 3600, ...issues.map((i) => i.o));
+  const LO = FIRST - (NOW - FIRST) * 0.02, HI = NOW + (NOW - FIRST) * 0.01, MIN_SPAN = 600;
+  const atNow = (span) => C.zoomWindow([HI - span, HI], 1, HI, [LO, HI], MIN_SPAN);
+  let win = atNow(store.get("span", DAY));
 
   function el(name, attrs, parent, text) {
     const e = document.createElementNS(NS, name);
@@ -42,64 +48,64 @@
       fig("Median to resolve", m.median == null ? "—" : dur(m.median), `<span>${m.resolved} resolved in 30 days</span>`);
   }
 
-  // ---- the shared time axis: [from, now] mapped onto [L, W − R] ----
+  // ---- the shared time axis: the window [from, to] mapped onto [L, W − R] ----
+  const MIN = 60, HOUR = 3600;
+  const STEPS = [5, 10, 15, 30].map((m) => m * MIN).concat([1, 2, 3, 6, 12].map((h) => h * HOUR), [1, 2, 7, 14, 30, 61, 91, 182, 365].map((d) => d * DAY));
   function frame(width) {
-    // All: from the first issue (a 2 % margin before it); else the last `range` days
-    const first = Math.min(NOW - 3600, ...issues.map((i) => i.o));
-    const from = view.range ? NOW - view.range * DAY : first - (NOW - first) * 0.02;
-    const L = Math.round(Math.min(340, Math.max(width < 560 ? 92 : 170, width * 0.3))), R = width < 560 ? 40 : 56;
-    const x = (t) => L + ((t - from) / (NOW - from)) * (width - L - R);
-    const HOUR = 3600, steps = [1, 2, 3, 6, 12].map((h) => h * HOUR).concat([1, 2, 7, 14, 30, 61, 91, 182].map((d) => d * DAY));
-    const step = steps.find((s) => (s / (NOW - from)) * (width - L - R) >= 64) || 365 * DAY;
-    const ticks = [];
-    for (let t = Math.ceil(from / step) * step; t < NOW - step * 0.4; t += step) ticks.push(t);
-    const label = step < DAY ? (t) => (t % DAY === 0 ? day(t) : clock(t)) : day;
-    return { from, L, R, x, ticks, width, label };
+    const [from, to] = win, L = width < 560 ? 30 : 40, R = width < 560 ? 10 : 16, plot = width - L - R;
+    const x = (t) => L + ((t - from) / (to - from)) * plot, t = (px) => from + ((px - L) / plot) * (to - from);
+    const step = STEPS.find((s) => (s / (to - from)) * plot >= (width < 560 ? 58 : 72)) || STEPS[STEPS.length - 1];
+    const nowIn = NOW >= from && NOW <= to, ticks = [];
+    for (let k = Math.ceil(from / step) * step; k <= to; k += step) if (!nowIn || Math.abs(k - NOW) > step * 0.45) ticks.push(k);
+    const label = step < DAY ? (k) => (k % DAY === 0 ? day(k) : clock(k)) : day;
+    return { from, to, L, R, plot, x, t, ticks, width, label, nowIn };
   }
-  function axis(g, f, y0, y1, labelY) {
-    for (const t of f.ticks) {
-      el("line", { class: "grid", x1: f.x(t), x2: f.x(t), y1: y0, y2: y1 }, g);
-      el("text", { class: "ax", x: f.x(t), y: labelY, "text-anchor": "middle" }, g, f.label(t));
-    }
-    el("line", { class: "nowline", x1: f.x(NOW), x2: f.x(NOW), y1: y0, y2: y1 }, g);
-    el("text", { class: "ax now", x: f.x(NOW), y: labelY, "text-anchor": "middle" }, g, "now");
+  function axisMarks(g, f, y0, y1) { // the grid and the now line, under the marks
+    for (const k of f.ticks) el("line", { class: "grid", x1: f.x(k), x2: f.x(k), y1: y0, y2: y1 }, g);
+    if (f.nowIn) el("line", { class: "nowline", x1: f.x(NOW), x2: f.x(NOW), y1: y0, y2: y1 }, g);
+  }
+  function axisLabels(g, f, y) {
+    for (const k of f.ticks) el("text", { class: "ax", x: f.x(k), y, "text-anchor": "middle" }, g, f.label(k));
+    if (f.nowIn) el("text", { class: "ax now", x: f.x(NOW), y, "text-anchor": f.x(NOW) > f.width - f.R - 12 ? "end" : "middle" }, g, "now");
   }
 
   // ---- open issues over time: step areas stacked high (bottom), mid, low ----
   function drawOpen(f) {
-    const svg = $("open"), H = 168, top = 10, base = H - 26;
+    const svg = $("open"), H = 168, top = 10, base = H - 26, end = Math.min(f.to, NOW);
     svg.replaceChildren();
     svg.setAttribute("viewBox", `0 0 ${f.width} ${H}`);
     const series = C.openSeries(issues, NOW);
-    let at = [0, 0, 0, 0];
+    let at = [f.from, 0, 0, 0];
     for (const r of series) if (r[0] <= f.from) at = r; else break;
-    const last = series.length ? series[series.length - 1] : at;
-    const pts = [[f.from, at[1], at[2], at[3]], ...series.filter((r) => r[0] > f.from), [NOW, last[1], last[2], last[3]]];
+    const inside = series.filter((r) => r[0] > f.from && r[0] <= end), last = inside.length ? inside[inside.length - 1] : at;
+    const pts = f.from < end ? [[f.from, at[1], at[2], at[3]], ...inside, [end, last[1], last[2], last[3]]] : [];
     const max = Math.max(1, ...pts.map((r) => r[1] + r[2] + r[3]));
     const nice = [1, 2, 5, 10, 20, 25, 50, 100, 200].find((s) => max / s <= 4) || 500;
     const top_ = Math.ceil(max / nice) * nice, y = (v) => base - (v / top_) * (base - top);
     for (let v = 0; v <= top_; v += nice) {
       el("line", { class: "grid", x1: f.L, x2: f.width - f.R, y1: y(v), y2: y(v) }, svg);
-      el("text", { class: "ax", x: f.L - 8, y: y(v) + 4, "text-anchor": "end" }, svg, String(v));
+      el("text", { class: "ax", x: f.L - 6, y: y(v) + 4, "text-anchor": "end" }, svg, String(v));
     }
-    axis(svg, f, top, base, H - 8);
+    axisMarks(svg, f, top, base);
+    axisLabels(svg, f, H - 8);
     SEV.forEach((s, k) => { // layer k sits on the layers before it
+      if (pts.length < 2) return;
       const lo = (r) => r.slice(1, 1 + k).reduce((a, b) => a + b, 0), hi = (r) => lo(r) + r[1 + k];
       let up = "", down = "";
-      for (let j = 0; j < pts.length; j++) {
-        const x0 = f.x(pts[j][0]), x1 = f.x(j + 1 < pts.length ? pts[j + 1][0] : NOW);
+      for (let j = 0; j + 1 < pts.length; j++) {
+        const x0 = f.x(pts[j][0]), x1 = f.x(pts[j + 1][0]);
         up += `${j ? "L" : "M"}${x0},${y(hi(pts[j]))}L${x1},${y(hi(pts[j]))}`;
         down = `L${x1},${y(lo(pts[j]))}L${x0},${y(lo(pts[j]))}` + down;
       }
       el("path", { class: `lay ${s}`, d: up + down + "Z" }, svg);
     });
     const cursor = el("line", { class: "cursor", y1: top, y2: base, visibility: "hidden" }, svg);
-    const hit = el("rect", { x: f.L, y: top, width: f.width - f.L - f.R, height: base - top, fill: "transparent" }, svg);
+    const hit = el("rect", { x: f.L, y: top, width: f.plot, height: base - top, fill: "transparent" }, svg);
     hit.addEventListener("pointermove", (e) => {
-      const r = svg.getBoundingClientRect(), px = ((e.clientX - r.left) / r.width) * f.width;
-      const t = f.from + ((px - f.L) / (f.width - f.L - f.R)) * (NOW - f.from);
-      let row = pts[0];
-      for (const p of pts) if (p[0] <= t) row = p;
+      if (drag) return;
+      const px = svgX(svg, e, f.width), t = Math.min(f.t(px), NOW);
+      let row = [t, 0, 0, 0];
+      for (const p of series) if (p[0] <= t) row = p; else break;
       cursor.setAttribute("x1", px); cursor.setAttribute("x2", px); cursor.setAttribute("visibility", "visible");
       tip.innerHTML = `<div class="tc-h">${stamp(Math.round(t))}</div><dl><dt>open</dt><dd>${row[1] + row[2] + row[3]}</dd>` +
         SEV.map((s, k) => `<dt>${s}</dt><dd>${row[1 + k]}</dd>`).join("") + "</dl>";
@@ -108,44 +114,41 @@
     hit.addEventListener("pointerleave", () => { cursor.setAttribute("visibility", "hidden"); tip.hidden = true; });
   }
 
-  // ---- one row per issue: a bar from opened to closed (or to now) ----
-  function rows(f) {
-    const keep = issues.filter((i) => view.sev.includes(i.s) && i.end >= f.from &&
+  // ---- every issue as a bar from opened to closed (or to now), packed into as few lanes as fit (core.js packLanes) ----
+  const LANE = 18, BAR = 10, MINW = 3, GAP = 8, NUMW = 7; // px; a bar's number follows it, so it counts in the packing
+  function bars(f) {
+    const keep = issues.filter((i) => view.sev.includes(i.s) && i.end >= f.from && i.o <= f.to &&
       (view.status === "all" || (view.status === "open") === (i.c == null)));
-    const key = { o: (i) => i.o, n: (i) => i.n, dur: (i) => -(i.end - i.o) }[view.sort] || ((i) => i.o);
-    return keep.sort((a, b) => key(a) - key(b) || a.n - b.n);
+    return keep.map((i) => {
+      const x0 = f.x(Math.max(i.o, f.from)), x1 = Math.max(x0 + MINW, f.x(Math.min(i.end, f.to))), label = `#${i.n}`;
+      return { i, x0, x1, label, ext: x1 + 3 + label.length * NUMW };
+    });
   }
   function drawGantt(f) {
-    const svg = $("gantt"), list = rows(f), RH = 22, head = 4;
+    const svg = $("gantt"), list = bars(f), head = 6;
     svg.replaceChildren();
-    const resolved = list.filter((i) => i.c != null && i.d).length, open = list.filter((i) => i.c == null).length;
+    const resolved = list.filter((b) => b.i.c != null && b.i.d).length, open = list.filter((b) => b.i.c == null).length;
+    const { lane, lanes } = C.packLanes(list.map((b) => [b.x0, b.ext]), GAP);
     $("count").textContent = list.length
-      ? `${list.length} issues: ${open} open, ${resolved} resolved, ${list.length - open - resolved} closed not planned. Click a row to open the issue.`
-      : "No issue matches the filters in this range.";
-    const H = head + Math.max(1, list.length) * RH + 26;
+      ? `${list.length} issues in view: ${open} open, ${resolved} resolved, ${list.length - open - resolved} closed not planned; ${lanes} lane${lanes === 1 ? "" : "s"}. Click a bar to open the issue.`
+      : "No issue matches the filters in this window.";
+    const H = head + Math.max(1, lanes) * LANE + 26;
     svg.setAttribute("viewBox", `0 0 ${f.width} ${H}`);
-    for (const tk of f.ticks) el("line", { class: "grid", x1: f.x(tk), x2: f.x(tk), y1: 0, y2: H - 22 }, svg);
-    el("line", { class: "nowline", x1: f.x(NOW), x2: f.x(NOW), y1: 0, y2: H - 22 }, svg);
-    const ax = $("gaxis"); // the axis row stays under the header while the rows scroll
+    axisMarks(svg, f, 0, H - 22);
+    axisLabels(svg, f, H - 6);
+    const ax = $("gaxis"); // the axis row stays under the header while the lanes scroll
     ax.replaceChildren();
     ax.setAttribute("viewBox", `0 0 ${f.width} 22`);
-    for (const tk of f.ticks) el("text", { class: "ax", x: f.x(tk), y: 15, "text-anchor": "middle" }, ax, f.label(tk));
-    el("text", { class: "ax now", x: f.x(NOW), y: 15, "text-anchor": "middle" }, ax, "now");
-    for (const t of f.ticks) el("text", { class: "ax", x: f.x(t), y: H - 6, "text-anchor": "middle" }, svg, f.label(t));
-    const chars = Math.floor((f.L - 52) / 6.7);
-    list.forEach((i, r) => {
-      const y = head + r * RH, a = el("a", { href: i.u, target: "_blank", rel: "noopener", class: "gantt-row" }, svg);
-      const bg = el("rect", { class: "row", x: 0, y, width: f.width, height: RH }, a);
-      el("text", { class: "num", x: 4, y: y + 15 }, a, `#${i.n}`);
-      const title = i.t.length > chars ? i.t.slice(0, Math.max(4, chars - 1)) + "…" : i.t;
-      if (chars >= 8) el("text", { class: `ttl${i.c != null ? " dim" : ""}`, x: 48, y: y + 15 }, a, title); // (a phone: the number only, the title in the card)
-      const x0 = f.x(Math.max(i.o, f.from)), x1 = Math.max(x0 + 3, f.x(i.end));
+    axisLabels(ax, f, 15);
+    list.forEach((b, k) => {
+      const i = b.i, y = head + lane[k] * LANE, a = el("a", { href: i.u, target: "_blank", rel: "noopener", class: "gantt-bar" }, svg);
       const state = i.c == null ? "open" : i.d ? "done" : "drop";
-      el("rect", { class: `b ${i.s} ${state}`, x: x0, y: y + 6, width: x1 - x0, height: RH - 12, rx: 2 }, a);
-      const label = dur(i.end - i.o) + (i.c == null ? " open" : "");
-      if (x1 + 6 + label.length * 6 < f.width) el("text", { class: "tip-end", x: x1 + 6, y: y + 15 }, a, label);
+      el("rect", { x: b.x0, y, width: b.ext - b.x0, height: LANE, fill: "transparent" }, a); // the hover target: the bar and its number
+      el("rect", { class: `b ${i.s} ${state}`, x: b.x0, y: y + (LANE - BAR) / 2, width: b.x1 - b.x0, height: BAR, rx: 2 }, a);
+      if (b.ext <= f.width) el("text", { class: "num", x: b.x1 + 3, y: y + 12.5 }, a, b.label);
       a.addEventListener("pointerenter", (e) => {
-        bg.classList.add("on");
+        if (drag) return;
+        a.classList.add("bar-on");
         const end = i.c == null ? `<dt>open for</dt><dd>${dur(NOW - i.o)}</dd>` :
           `<dt>${i.d ? "resolved" : "closed"}</dt><dd>${stamp(i.c)}</dd><dt>took</dt><dd>${dur(i.c - i.o)}</dd>`;
         tip.innerHTML = `<div class="tc-h"><i style="background:var(--${i.s})"></i>#${i.n} ${esc(i.t)}</div>` +
@@ -154,7 +157,7 @@
         show(e);
       });
       a.addEventListener("pointermove", (e) => { if (!tip.hidden) show(e); });
-      a.addEventListener("pointerleave", () => { bg.classList.remove("on"); tip.hidden = true; });
+      a.addEventListener("pointerleave", () => { a.classList.remove("bar-on"); tip.hidden = true; });
     });
   }
 
@@ -167,33 +170,95 @@
     tip.style.left = `${Math.max(8, left)}px`; tip.style.top = `${Math.max(8, top)}px`;
   }
 
+  // ---- zoom and pan: the wheel or a pinch zooms about the pointer, a drag (one pointer) pans; one window for all three charts ----
+  let f0 = null, drag = null, dragged = false, pending = 0;
+  const svgX = (svg, e, width) => { const r = svg.getBoundingClientRect(); return ((e.clientX - r.left) / r.width) * width; };
+  const redraw = () => { cancelAnimationFrame(pending); pending = requestAnimationFrame(draw); };
+  function zoom(factor, at) { win = C.zoomWindow(win, factor, at, [LO, HI], MIN_SPAN); store.set("span", win[1] - win[0]); redraw(); }
+  function pan(dt) { win = C.zoomWindow([win[0] + dt, win[1] + dt], 1, win[0] + dt, [LO, HI], MIN_SPAN); redraw(); }
+  for (const svg of document.querySelectorAll(".zoomable")) {
+    svg.addEventListener("wheel", (e) => {
+      if (!f0) return;
+      e.preventDefault();
+      const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
+      if (Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.shiftKey) { // a sideways swipe pans
+        pan(((e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX) * unit / f0.plot) * (win[1] - win[0]));
+        return;
+      }
+      zoom(Math.exp(e.deltaY * unit * (e.ctrlKey ? 0.01 : 0.0015)), f0.t(svgX(svg, e, f0.width))); // (a trackpad pinch is a wheel with ctrlKey)
+    }, { passive: false });
+    const pts = new Map();
+    svg.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || !f0) return;
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      drag = { svg, x: e.clientX, win: win.slice(), pinch: null };
+      dragged = false;
+      if (pts.size === 2) { const [p, q] = [...pts.values()]; drag.pinch = { d: Math.hypot(p.x - q.x, p.y - q.y), win: win.slice() }; }
+    });
+    svg.addEventListener("pointermove", (e) => {
+      if (!drag || !pts.has(e.pointerId)) return;
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const r = svg.getBoundingClientRect(), scale = f0.width / r.width;
+      if (pts.size === 2 && drag.pinch) {
+        const [p, q] = [...pts.values()], d = Math.hypot(p.x - q.x, p.y - q.y);
+        const mid = f0.t(((p.x + q.x) / 2 - r.left) * scale);
+        win = C.zoomWindow(drag.pinch.win, drag.pinch.d / Math.max(1, d), mid, [LO, HI], MIN_SPAN);
+        store.set("span", win[1] - win[0]); dragged = true; redraw();
+        return;
+      }
+      const dx = (e.clientX - drag.x) * scale;
+      if (!dragged && Math.abs(dx) < 4) return;
+      if (!dragged) { svg.setPointerCapture(e.pointerId); svg.classList.add("dragging"); tip.hidden = true; }
+      dragged = true;
+      const span = drag.win[1] - drag.win[0], dt = -(dx / f0.plot) * span;
+      win = C.zoomWindow([drag.win[0] + dt, drag.win[1] + dt], 1, drag.win[0] + dt, [LO, HI], MIN_SPAN);
+      redraw();
+    });
+    const up = (e) => {
+      pts.delete(e.pointerId);
+      if (!pts.size) { drag = null; svg.classList.remove("dragging"); }
+      else if (drag) { const [p] = [...pts.values()]; drag = { svg, x: p.x, win: win.slice(), pinch: null }; } // a pinch's last finger pans from here
+    };
+    svg.addEventListener("pointerup", up);
+    svg.addEventListener("pointercancel", up);
+    svg.addEventListener("click", (e) => { if (dragged) { e.preventDefault(); e.stopPropagation(); dragged = false; } }, true); // a drag is not a click on a bar
+  }
+
   // ---- controls ----
+  const PRESET = { 1: DAY, 7: 7 * DAY, 0: HI - LO };
   function sync() {
     for (const b of $("status").querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.v === view.status));
-    for (const b of $("range").querySelectorAll("button")) b.setAttribute("aria-pressed", String(Number(b.dataset.v) === view.range));
+    const span = win[1] - win[0], endsNow = win[1] >= HI - 1;
+    for (const b of $("range").querySelectorAll("button")) {
+      const want = Math.min(PRESET[b.dataset.v], HI - LO);
+      b.setAttribute("aria-pressed", String(endsNow && Math.abs(span - want) <= want * 0.01));
+    }
+    $("now").disabled = endsNow; // an action, not a state: usable only when the window has moved off now
     for (const b of $("sev").querySelectorAll("button")) b.setAttribute("aria-pressed", String(view.sev.includes(b.dataset.v)));
-    $("sort").value = view.sort;
   }
   function draw() {
     sync();
     const top = document.querySelector(".top"); // (on a phone the header scrolls away: the axis sticks to the top)
     document.documentElement.style.setProperty("--headh", `${getComputedStyle(top).position === "sticky" ? top.offsetHeight : 0}px`);
     const width = Math.max(320, $("open").parentElement.clientWidth); // drawn at the real width: text keeps its size, nothing scrolls sideways
-    const f = frame(width);
-    drawOpen(f);
-    drawGantt(f);
+    f0 = frame(width);
+    drawOpen(f0);
+    drawGantt(f0);
   }
   $("status").addEventListener("click", (e) => { const v = e.target.closest("button")?.dataset.v; if (v) { view.status = v; store.set("status", v); draw(); } });
-  $("range").addEventListener("click", (e) => { const v = e.target.closest("button")?.dataset.v; if (v != null) { view.range = Number(v); store.set("range", view.range); draw(); } });
+  $("range").addEventListener("click", (e) => {
+    const v = e.target.closest("button")?.dataset.v;
+    if (v == null) return;
+    win = atNow(PRESET[v]); store.set("span", win[1] - win[0]); draw();
+  });
+  $("now").addEventListener("click", () => { win = atNow(win[1] - win[0]); draw(); });
   $("sev").addEventListener("click", (e) => {
     const v = e.target.closest("button")?.dataset.v;
     if (!v) return;
     view.sev = view.sev.includes(v) ? view.sev.filter((s) => s !== v) : [...view.sev, v];
     store.set("sev", view.sev); draw();
   });
-  $("sort").addEventListener("change", (e) => { view.sort = e.target.value; store.set("sort", view.sort); draw(); });
-  let pending = 0;
-  window.addEventListener("resize", () => { cancelAnimationFrame(pending); pending = requestAnimationFrame(draw); });
+  window.addEventListener("resize", redraw);
   drawStats();
   draw();
 })();

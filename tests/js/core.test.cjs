@@ -119,3 +119,31 @@ test("the flow counts a window's openings and closings and the median time to re
   assert.deepEqual(C.flow(issues, 0, 100), { opened: 4, resolved: 2, dropped: 1, median: 65 });
   assert.equal(C.flow([], 0, 1).median, null);
 });
+
+test("packed lanes never overlap and number as many as the most bars at one point", () => {
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+  for (let round = 0; round < 200; round++) {
+    const gap = round % 3, bars = Array.from({ length: 1 + Math.floor(rnd() * 40) }, () => {
+      const a = Math.floor(rnd() * 100);
+      return [a, a + 1 + Math.floor(rnd() * 30)];  // (the page gives every bar a visible length)
+    });
+    const { lane, lanes } = C.packLanes(bars, gap);
+    for (let p = 0; p < bars.length; p++) for (let q = p + 1; q < bars.length; q++)
+      if (lane[p] === lane[q]) assert.ok(bars[p][1] + gap <= bars[q][0] || bars[q][1] + gap <= bars[p][0], `bars ${p} ${q} share lane ${lane[p]}`);
+    // the most bars covering one point, each widened by gap at its end (half-open [start, end + gap)): the lower bound any packing meets
+    let most = 0;
+    for (const [t] of bars) most = Math.max(most, bars.filter(([a, b]) => a <= t && t < b + gap).length);
+    assert.equal(lanes, Math.max(most, bars.length ? 1 : 0), `round ${round}`);
+  }
+  assert.deepEqual(C.packLanes([], 1), { lane: [], lanes: 0 });
+  assert.deepEqual(C.packLanes([[0, 5], [6, 9], [2, 3], [5, 7]], 1).lane, [0, 0, 1, 1]);
+});
+
+test("the zoom keeps the time under the cursor fixed and stays inside the bounds", () => {
+  assert.deepEqual(C.zoomWindow([0, 100], 0.5, 50, [0, 1000], 1), [25, 75]);
+  assert.deepEqual(C.zoomWindow([0, 100], 0.5, 100, [0, 1000], 1), [50, 100]);
+  assert.deepEqual(C.zoomWindow([900, 1000], 3, 1000, [0, 1000], 1), [700, 1000]);  // past the end: shifted back, not squeezed
+  assert.deepEqual(C.zoomWindow([0, 100], 50, 50, [0, 1000], 1), [0, 1000]);  // never longer than the bounds
+  assert.deepEqual(C.zoomWindow([0, 100], 0.001, 0, [0, 1000], 10), [0, 10]);  // never shorter than minSpan
+});

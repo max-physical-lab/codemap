@@ -220,26 +220,60 @@
   // Glow of a file last touched `age` commits ago: 1 at the touch, fading with time constant tau (commits).
   const heat = (age, tau) => (age < 0 ? 0 : Math.exp(-age / tau));
 
-  // ---- History's scale: commits ago on a log axis, now at u = 0 and the first commit at u = 1 ----
-  // Recent history gets the room: each decade of commits ago (1-9, 10-99, 100-999 …) takes the same width.
-  function lookback(n) {
-    const span = Math.log1p(Math.max(n - 1, 0));
+  // ---- History's scale: commits ago, now at u = 0 and the first commit at u = 1 ----
+  // Log (default): recent history gets the room, each decade of commits ago (1-9, 10-99, 100-999 …) takes the same width.
+  // Linear: every commit the same width.
+  function lookback(n, linear = false) {
+    const last = Math.max(n - 1, 0);
+    const span = linear ? last : Math.log1p(last);
+    const fwd = linear ? (b) => b : Math.log1p, back = linear ? (v) => v : Math.expm1;
+    const at = (b) => (span > 0 ? fwd(b) / span : 0);
     return {
-      u: (k) => (span > 0 ? Math.log1p(n - 1 - k) / span : 0),
-      k: (u) => Math.max(0, Math.min(n - 1, n - 1 - Math.round(Math.expm1(Math.min(Math.max(u, 0), 1) * span)))),
-      // tick counts (commits ago) 1, 2, 5, 10, 20, 50 … below n, for labels at least `gap` apart in u
+      linear,
+      u: (k) => at(n - 1 - k),
+      k: (u) => Math.max(0, Math.min(n - 1, n - 1 - Math.round(back(Math.min(Math.max(u, 0), 1) * span)))),
+      // tick counts (commits ago) below n, for labels at least `gap` apart in u: log 1, 2, 5, 10, 20, 50 …; linear one even step
       ticks(gap) {
         const out = [];
-        let last = -Infinity;
+        if (linear) {
+          if (!(last > 0)) return out;
+          const raw = Math.max(gap * last, 1), e = 10 ** Math.floor(Math.log10(raw));
+          const step = [1, 2, 5, 10].map((m) => m * e).find((s) => s >= raw);
+          for (let b = step; b < last; b += step) out.push(b);
+          return out;
+        }
+        let prev = -Infinity;
         for (let e = 1; e < n; e *= 10) for (const m of [1, 2, 5]) {
           const b = m * e;
-          if (b >= n - 1) return out;
-          const u = Math.log1p(b) / span;
-          if (u - last >= gap) { out.push(b); last = u; }
+          if (b >= last) return out;
+          if (at(b) - prev >= gap) { out.push(b); prev = at(b); }
         }
         return out;
       },
     };
+  }
+
+  // ---- time: every page shows the viewer's local time (t in epoch seconds) ----
+  const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const pad2 = (v) => String(v).padStart(2, "0");
+  const day = (t) => { const d = new Date(t * 1000); return `${MON[d.getMonth()]} ${d.getDate()}`; };
+  const clock = (t) => { const d = new Date(t * 1000); return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
+  const stamp = (t) => `${day(t)}, ${clock(t)}`;
+  // seconds the local clock is ahead of UTC at t: ticks on a time axis fall on local midnights and hours
+  const tzOffset = (t) => -new Date(t * 1000).getTimezoneOffset() * 60;
+  function zone(t) { // the viewer's zone name at t, as "GMT+8"; "" where Intl cannot say
+    try {
+      const part = new Intl.DateTimeFormat("en", { timeZoneName: "short" }).formatToParts(new Date(t * 1000)).find((x) => x.type === "timeZoneName");
+      return part ? part.value : "";
+    } catch (e) { return ""; }
+  }
+  // an ISO stamp as local "YYYY-MM-DD HH:MM"; a stamp with no zone is UTC (results.py), a bad one is ""
+  function isoLocal(iso) {
+    const s = String(iso || "");
+    const ms = Date.parse(/(?:[zZ]|[+-]\d\d:?\d\d)$/.test(s) || !s.includes("T") ? s : s + "Z");
+    if (!Number.isFinite(ms)) return "";
+    const d = new Date(ms);
+    return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
   }
 
 
@@ -324,5 +358,5 @@
     return { lines, real, zones: all.filter((z) => used.has(z)) };
   }
 
-  globalThis.codemapCore = { testPlacement, placeDots, zoneOf, touchIndex, lastTouch, totals, heat, makeState, seek, linesMap, tree, collapse, squarify, layout, rankOf, target, issuesAt, under, lookback, openSeries, flow, packLanes, zoomWindow };
+  globalThis.codemapCore = { testPlacement, placeDots, zoneOf, touchIndex, lastTouch, totals, heat, makeState, seek, linesMap, tree, collapse, squarify, layout, rankOf, target, issuesAt, under, lookback, day, clock, stamp, tzOffset, zone, isoLocal, openSeries, flow, packLanes, zoomWindow };
 })();

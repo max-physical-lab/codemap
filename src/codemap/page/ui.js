@@ -7,10 +7,7 @@
   const $ = (id) => document.getElementById(id);
   const svg = $("map"), tl = $("tl"), tip = $("tip");
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-  const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  const day = (t) => { const d = new Date(t * 1000); return `${MON[d.getUTCMonth()]} ${d.getUTCDate()}`; };
-  const hhmm = (t) => { const d = new Date(t * 1000); return `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`; };
-  const stamp = (t) => `${day(t)}, ${hhmm(t)} UTC`;
+  const { day, stamp } = C; // local time
   const num = (n) => Math.round(n).toLocaleString("en");
   const size = (b) => (b >= 1 << 20 ? (b / (1 << 20)).toFixed(1) + " MB" : b >= 1024 ? Math.round(b / 1024) + " KB" : b + " B");
   const store = {
@@ -227,9 +224,10 @@
   document.addEventListener("pointerdown", (e) => { if (!svg.contains(e.target) && !tl.contains(e.target) && e.target !== tl) hide(); });
 
   // ---- History mode: the dock with play, the commit at the playhead and the timeline ----
-  // The scale is commits ago on a log axis (core.lookback): now at the right edge, the first commit at the left. The window always ends
-  // now; dragging on the scale sets how far back it starts (kept per viewer), the knob scrubs inside it.
-  const TL_H = 68, PAD = 8, TRACK_Y = 14, TRACK_H = 30, L = C.lookback(N);
+  // The scale is commits ago on a log or linear axis (core.lookback, the viewer's choice, kept): now at the right edge, the first commit
+  // at the left. The window always ends now; dragging on the scale sets how far back it starts (kept per viewer), the knob scrubs inside it.
+  const TL_H = 68, PAD = 8, TRACK_Y = 14, TRACK_H = 30;
+  let L = C.lookback(N, store.get("scale", "log") === "linear");
   let tlW = 800, ticks = null;
   const inner = () => tlW - 2 * PAD;
   const xOf = (k) => PAD + (1 - L.u(k)) * inner();
@@ -245,7 +243,7 @@
       parts.push(`<line class="tick" x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${TRACK_Y + TRACK_H}" y2="${TRACK_Y + TRACK_H + 4}"/>`);
       if (label) parts.push(`<text class="tt${cls ? " " + cls : ""}" x="${x.toFixed(1)}" y="${TL_H - 6}">${label}</text>`);
     };
-    const short = (b) => (b >= 1000 ? `${b / 1000}k` : String(b));
+    const short = (b) => (b >= 1000 && b % 100 === 0 ? `${b / 1000}k` : num(b));
     for (const b of L.ticks(56 / inner())) {
       const x = xOf(N - 1 - b);
       if (x > PAD + 70 && x < tlW - PAD - 34) tick(x, short(b));
@@ -363,6 +361,12 @@
   $("exit").addEventListener("click", () => setHistory(false));
   $("play").addEventListener("click", () => (view.playing ? pause() : play()));
   $("speed").value = String(view.speed);
+  $("scale").value = L.linear ? "linear" : "log";
+  $("scale").addEventListener("change", (e) => {
+    L = C.lookback(N, e.target.value === "linear"); store.set("scale", e.target.value);
+    tl.setAttribute("aria-label", `How far back: drag on the scale (commits ago, ${e.target.value}) to set where the replay starts; it always ends now. Drag the blue knob to move through it`);
+    ticks = null; if (view.history) drawDock();
+  });
   $("speed").addEventListener("change", (e) => { view.speed = +e.target.value; store.set("speed", view.speed); });
   $("done").checked = view.done;
   $("done").addEventListener("change", (e) => { view.done = e.target.checked; store.set("done", view.done); drawStats(); draw(); });

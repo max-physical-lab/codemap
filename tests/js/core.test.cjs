@@ -109,6 +109,28 @@ test("the look-back scale puts now at 0 and the first commit at 1, a decade per 
   assert.equal(C.lookback(1).u(0), 0); assert.equal(C.lookback(1).k(0.5), 0);
 });
 
+test("the linear look-back scale gives every commit the same width and even ticks", () => {
+  const L = C.lookback(1001, true);
+  assert.equal(L.linear, true);
+  assert.equal(L.u(1000), 0); assert.equal(L.u(0), 1); assert.equal(L.u(500), 0.5);
+  for (const k of [0, 1, 500, 999, 1000]) assert.equal(L.k(L.u(k)), k, `k ${k} round-trips`);
+  assert.deepEqual(L.ticks(0.2), [200, 400, 600, 800]);
+  assert.deepEqual(C.lookback(1, true).ticks(0.1), []);
+  assert.equal(C.lookback(1001).linear, false);
+});
+
+test("local time: a stamp with no zone is UTC, and the formatters read the viewer's clock", () => {
+  const t = Date.UTC(2026, 11, 4, 8, 34) / 1000, d = new Date(t * 1000), p = (v) => String(v).padStart(2, "0");
+  const local = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  assert.equal(C.isoLocal("2026-12-04T08:34:00"), local);
+  assert.equal(C.isoLocal("2026-12-04T08:34:00Z"), local);
+  assert.equal(C.isoLocal("2026-12-04T16:34:00+08:00"), local);
+  assert.equal(C.isoLocal("bad"), ""); assert.equal(C.isoLocal(null), "");
+  assert.equal(C.clock(t), `${p(d.getHours())}:${p(d.getMinutes())}`);
+  assert.equal(C.stamp(t), `${C.day(t)}, ${C.clock(t)}`);
+  assert.equal(C.tzOffset(t), -d.getTimezoneOffset() * 60);
+});
+
 test("the open series steps by severity and a close comes before an open at the same time", () => {
   const issues = [{ o: 10, c: 30, s: "high", d: true }, { o: 20, c: null, s: "mid" }, { o: 30, c: 40, s: "low", d: false }, { o: 50, c: 90, s: "x", d: true }];
   assert.deepEqual(C.openSeries(issues, 60), [[10, 1, 0, 0], [20, 1, 1, 0], [30, 0, 1, 1], [40, 0, 1, 0], [50, 0, 1, 1]]);

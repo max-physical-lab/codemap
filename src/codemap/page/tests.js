@@ -9,7 +9,7 @@
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const num = (n) => Math.round(n).toLocaleString("en");
   const secs = (s) => (s < 1 ? `${s.toFixed(2)} s` : s < 90 ? `${s.toFixed(s < 10 ? 1 : 0)} s` : s < 5400 ? `${(s / 60).toFixed(1)} min` : `${(s / 3600).toFixed(1)} h`);
-  const when = (iso) => (iso || "").slice(0, 16).replace("T", " ");
+  const when = C.isoLocal; // local "YYYY-MM-DD HH:MM"
   const store = {
     get(k, d) { try { const v = localStorage.getItem("codemap:tests:" + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem("codemap:tests:" + k, JSON.stringify(v)); } catch (e) { /* storage blocked: memory only */ } },
@@ -39,7 +39,7 @@
         `<span class="d"><span>of ${num(p + f + s)} run${s ? ` · ${num(s)} skipped` : ""}</span></span></div>` +
         `<div class="fig"><span class="label">Run time</span><span class="n">${secs(t)}</span><span class="d"><span>summed over files</span></span></div>` +
         `<div class="fig"><span class="label">Newest report</span><span class="n">${esc(when(D.newest).slice(5) || "—")}</span>` +
-        `<span class="d"><span>${num(D.reports)} report${D.reports === 1 ? "" : "s"} · UTC</span></span></div>`;
+        `<span class="d"><span>${num(D.reports)} report${D.reports === 1 ? "" : "s"} · ${esc(C.zone(Date.now() / 1000))}</span></span></div>`;
     }
     $("stats").innerHTML = html;
   }
@@ -67,7 +67,7 @@
     const tone = { pass: "var(--pass)", fail: "var(--fail)", skip: "var(--mid)", none: "var(--cell)" }[state(f)];
     return { title: name, sub: dir, swatch: tone,
       rows: [["Exercises", f.target ? f.target + "/" : "no repo code"], ["Lines", num(f.lines)], ["Cases", said || "no report ran it"],
-             ["Run time", v ? secs(v[5] || 0) : ""], ["Report", v ? when(v[4]) + " UTC" : ""]],
+             ["Run time", v ? secs(v[5] || 0) : ""], ["Report", v ? when(v[4]) : ""]],
       tags: state(f) === "fail" ? [["failing", "bad"], ["opens the file", "link"]] : [["opens the file", "link"]] };
   }
   function folderCard(t, inside) {

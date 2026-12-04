@@ -239,7 +239,8 @@ order, folders and files as tiles sized by lines of code, one numbered dot per i
 <svg id="tl" role="slider" aria-label="How far back: drag on the scale (commits ago, log) to set where the replay starts; it always ends now. Drag the blue knob to move through it"
 aria-valuemin="2" aria-valuemax="{len(data.get('commits', []))}" tabindex="0"></svg>
 <div class="row sub"><span class="rng" id="rng"></span><span class="hint">Drag the scale to choose how far back · drag the knob to scrub · space plays · ← → step · Esc leaves</span>
-<span class="opts"><select id="speed" aria-label="Playback speed"><option value="10">10 commits/s</option><option value="30">30 commits/s</option>
+<span class="opts"><select id="scale" aria-label="Scale of the timeline"><option value="log">Log scale</option><option value="linear">Linear scale</option></select>
+<select id="speed" aria-label="Playback speed"><option value="10">10 commits/s</option><option value="30">30 commits/s</option>
 <option value="100">100 commits/s</option><option value="300">300 commits/s</option></select>
 <button type="button" class="exit" id="exit">Back to now</button></span></div>
 </footer>

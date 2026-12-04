@@ -10,10 +10,7 @@
   const DAY = 86400, NOW = Math.floor(Date.parse(D.built.at) / 1000);
   const SEV = ["high", "mid", "low"], sevOf = (s) => (SEV.includes(s) ? s : "low");
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-  const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  const day = (t) => { const d = new Date(t * 1000); return `${MON[d.getUTCMonth()]} ${d.getUTCDate()}`; };
-  const clock = (t) => { const d = new Date(t * 1000); return `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`; };
-  const stamp = (t) => `${day(t)}, ${clock(t)} UTC`;
+  const { day, clock, stamp } = C; // local time
   const dur = (s) => (s < 3600 ? `${Math.max(1, Math.round(s / 60))} min` : s < 2 * DAY ? `${(s / 3600).toFixed(s < 36000 ? 1 : 0)} h` : `${(s / DAY).toFixed(1)} d`);
   const store = {
     get(k, d) { try { const v = localStorage.getItem("codemap:issues:" + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
@@ -56,8 +53,9 @@
     const x = (t) => L + ((t - from) / (to - from)) * plot, t = (px) => from + ((px - L) / plot) * (to - from);
     const step = STEPS.find((s) => (s / (to - from)) * plot >= (width < 560 ? 58 : 72)) || STEPS[STEPS.length - 1];
     const nowIn = NOW >= from && NOW <= to, ticks = [];
-    for (let k = Math.ceil(from / step) * step; k <= to; k += step) if (!nowIn || Math.abs(k - NOW) > step * 0.45) ticks.push(k);
-    const label = step < DAY ? (k) => (k % DAY === 0 ? day(k) : clock(k)) : day;
+    const off = C.tzOffset(NOW); // ticks on local hours and midnights
+    for (let k = Math.ceil((from + off) / step) * step - off; k <= to; k += step) if (!nowIn || Math.abs(k - NOW) > step * 0.45) ticks.push(k);
+    const label = step < DAY ? (k) => ((k + off) % DAY === 0 ? day(k) : clock(k)) : day;
     return { from, to, L, R, plot, x, t, ticks, width, label, nowIn };
   }
   function axisMarks(g, f, y0, y1) { // the grid and the now line, under the marks

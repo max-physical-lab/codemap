@@ -84,7 +84,7 @@ def render_timeline(data: dict, meta: Meta) -> str:
 <button type="button" class="chip" id="now" title="Move the window to end now, keeping its length">Now</button></div>
 </div>
 <p class="legend"><span><b class="bar done"></b>resolved (closed as completed)</span><span><b class="bar drop"></b>closed, not planned</span>
-<span><b class="bar open"></b>still open, runs to the build time (UTC)</span><span>colour: severity</span>
+<span><b class="bar open"></b>still open, runs to the build time</span><span>colour: severity</span>
 <span class="hint">Scroll or pinch to zoom, drag to pan</span></p>
 </header>
 <main class="tlw">

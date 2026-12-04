@@ -52,9 +52,11 @@ def test_json_cannot_close_its_script_element():
 def test_test_results_reach_only_the_tests_page():
     from codemap.testmap import render_tests
 
-    files = {"tests/t.py": ["fail", 1, 2, 0, "2026-12-02T01:00:00+00:00", 1.5]}
+    head = "a" * 40
+    files = {"tests/t.py": ["fail", 1, 2, 0, 1764849600, 1.5, head, "fresh"]}
+    newest = {"commit": head, "finished": 1764849600, "freshness": "fresh"}
     page = lambda doc: json.loads(re.search(r'id="codemap-data">(.*?)</script>', doc, re.S).group(1))
-    data = dict(DATA, tests={"files": files, "newest": "2026-12-02T01:00:00+00:00", "reports": 1},
+    data = dict(DATA, tests={"files": files, "newest": newest, "reports": 1, "skipped": ["broken.xml"]},
                 testFiles=[["tests/t.py", 40, "a"]], treeUrl="https://github.com/o/r/tree/abc/")
     doc = render_tests(data, META)
     p = Tags()
@@ -62,10 +64,20 @@ def test_test_results_reach_only_the_tests_page():
     assert len(p.scripts) == 3 and not any("src" in s for s in p.scripts) and "<link " not in doc
     assert "<title>Tests · r</title>" in doc and '<a href="tests.html" aria-current=page>Tests</a>' in doc
     t = page(doc)
-    assert t["verdicts"] == files and t["files"] == [["tests/t.py", 40, "a"]] and t["reports"] == 1 and t["newest"].startswith("2026-12-02")
-    assert page(render_tests(DATA, META))["verdicts"] == {}  # no reports: the page sizes by lines and greys every tile
+    assert t["verdicts"] == files and t["files"] == [["tests/t.py", 40, "a"]] and t["reports"] == 1
+    assert t["source"] is True and t["newest"] == newest and t["skipped"] == ["broken.xml"]
+    no_source = page(render_tests(DATA, META))
+    assert no_source["verdicts"] == {} and no_source["source"] is False  # no report source: no report figures, every tile greys
     m = page(render(data, META))
     assert "tests" not in m and "testFiles" not in m  # the map carries no test results: the tests page owns them
+
+
+def test_an_empty_report_folder_is_a_source_with_no_run():
+    from codemap.testmap import render_tests
+
+    data = dict(DATA, tests={"files": {}, "newest": None, "reports": 0, "skipped": []}, testFiles=[], treeUrl="")
+    t = json.loads(re.search(r'id="codemap-data">(.*?)</script>', render_tests(data, META), re.S).group(1))
+    assert t["source"] is True and t["reports"] == 0 and t["newest"] is None  # the page says: no run yet
 
 
 def test_the_issue_timeline_is_its_own_page_with_the_issues_and_the_page_switch():

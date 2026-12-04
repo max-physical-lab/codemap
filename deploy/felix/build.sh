@@ -3,8 +3,8 @@
 # org (2026-12-03), so felix builds the same pages itself. Run by launchd (com.codemap.build) every 10 min: for each repo in ./sites,
 # its own clone under $CODEMAP_HOME/repos is moved to origin's default branch, its issues (open and closed) are read with gh, and the page
 # is rendered again only when the commit, the issues, the test reports or this codemap checkout changed. The new site replaces the old in
-# one rename. Test reports: any JUnit XML dropped in $CODEMAP_HOME/state/<repo>.junit/ (Actions cannot upload them while the org is
-# flagged); each test file shows the newest report that ran it.
+# one rename. Test reports: the JUnit XML in the folder ./sites names for the repo, in its checkout on felix (~/project/<owner>/<name>/
+# <folder>); src/codemap/results.py reads it, each test file shows the newest report that ran it (by its finish stamp). Nothing else is read.
 set -eu
 . "$HOME/.secrets/gh-token.env"  # GH_TOKEN (launchd does not read ~/.zshenv)
 export GH_TOKEN GIT_LFS_SKIP_SMUDGE=1 GIT_TERMINAL_PROMPT=0
@@ -29,9 +29,12 @@ issues() {
   done
   cat "$2"/*.json 2>/dev/null | jq -s 'sort_by(.number)'
 }
-names=$(grep -v '^#' "$here/sites" | sed '/^$/d;s|.*/||' | paste -sd, -)
+# sites: "owner/repo [folder]" per line; the folder (optional) is where that repo's test runs write their JUnit XML, under its checkout
+sites() { sed -e 's/#.*//' -e '/^[[:space:]]*$/d' "$here/sites"; }
+names=$(sites | awk '{ sub(".*/", "", $1); print $1 }' | paste -sd, -)
 rc=0
-for full in $(grep -v '^#' "$here/sites"); do
+for full in $(sites | awk '{ print $1 }'); do
+  rel=$(sites | awk -v f="$full" '$1 == f { print $2 }')
   name=${full#*/} repo=$root/repos/${full#*/}
   if ! {
     [ -d "$repo/.git" ] || git_ clone -q "https://github.com/$full.git" "$repo"
@@ -41,15 +44,19 @@ for full in $(grep -v '^#' "$here/sites"); do
     git -C "$repo" clean -qfdx
     issues "$full" "$root/state/$name.d" >"$root/state/$name.issues.json"
   }; then echo "codemap: $full: fetch failed" >&2; rc=1; continue; fi
-  junit=$root/state/$name.junit
-  set -- ; for x in "$junit"/*.xml; do [ -e "$x" ] && set -- "$@" "$x"; done
-  key=$( { git -C "$repo" rev-parse HEAD; git -C "$cm" rev-parse HEAD; echo "$names"; cat "$root/state/$name.issues.json"; [ $# -eq 0 ] || cat "$@"; } |
-    shasum -a 256 | cut -c1-16)
+  # the test reports: that folder in the repo's checkout on felix (none when ./sites names no folder); the key covers their content
+  jdir=; [ -z "$rel" ] || jdir=$HOME/project/$full/$rel
+  key=$( {
+      git -C "$repo" rev-parse HEAD; git -C "$cm" rev-parse HEAD; echo "$names"; cat "$root/state/$name.issues.json"
+      [ -z "$jdir" ] || { echo "$jdir"; find "$jdir" -maxdepth 1 -name '*.xml' -type f -print -exec cat {} + 2>/dev/null || :; }
+    } | shasum -a 256 | cut -c1-16)
   [ "$(cat "$root/state/$name.key" 2>/dev/null)" != "$key" ] || continue  # nothing changed since the last page
   tmp=$root/www/.$name.new
   rm -rf "$tmp"
+  set --
+  [ -z "$jdir" ] || set -- --junit-dir "$jdir"
   if GITHUB_REPOSITORY=$full uv run --locked --project "$cm" codemap --repo "$repo" --config "$repo/.github/codemap.toml" \
-      --issues "$root/state/$name.issues.json" --sites "$names" --site-base ../ ${1+--junit "$@"} --out "$tmp"; then
+      --issues "$root/state/$name.issues.json" --sites "$names" --site-base ../ "$@" --out "$tmp"; then
     rm -rf "$root/www/.$name.old"
     [ ! -d "$root/www/$name" ] || mv "$root/www/$name" "$root/www/.$name.old"
     mv "$tmp" "$root/www/$name" && rm -rf "$root/www/.$name.old"
@@ -57,6 +64,6 @@ for full in $(grep -v '^#' "$here/sites"); do
     echo "codemap: $full: $(git -C "$repo" rev-parse --short HEAD) built $(date -u +%FT%TZ)"
   else echo "codemap: $full: render failed (the last page stays)" >&2; rc=1; fi
 done
-first=$(grep -v '^#' "$here/sites" | sed '/^$/d' | head -n 1)
+first=$(sites | awk '{ print $1; exit }')
 printf '<!doctype html><meta http-equiv="refresh" content="0; url=%s/"><title>Codemap</title>\n' "${first#*/}" >"$root/www/index.html"
 exit $rc

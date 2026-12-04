@@ -1,4 +1,4 @@
-"""codemap --repo <checkout> --issues <issues.json> --config <codemap.toml> [--junit <xml>...] [--sites a,b] --out <dir>"""
+"""codemap --repo <checkout> --issues <issues.json> --config <codemap.toml> [--junit <xml>...] [--junit-dir <folder>] [--sites a,b] --out <dir>"""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from .place import Index, issue_paths
 from .render import Meta, render
 from .testmap import render_tests
 from .timeline import render_timeline
-from .results import load as load_results
+from .results import Results, freshness, load as load_results, reports_in
 from .caps import Caps
 from .kinds import KINDS, MEDIA, is_test_file, kind
 from .scan import files_meta
@@ -91,6 +91,19 @@ def page_test_files(repo_layer: dict, verdicts: dict | None) -> list[list]:
             if KINDS[r[2]] == "test" and (is_test_file(r[0]) or r[0] in ran)]
 
 
+def tests_data(res: Results, head: str) -> dict:
+    """The tests page's data (testmap.py). files: each test file's newest verdict [state, passed, failed, skipped, finished, seconds,
+    commit, freshness] (finished and commit null without a stamp); newest: the newest report [commit, finished, freshness] (null when
+    there is no report); skipped: the reports that did not parse, by name. `head`: the build clone's HEAD, which a stamp is stale against."""
+    files = {f: [r.state, r.passed, r.failed, r.skipped, r.stamp.finished if r.stamp else None, round(r.seconds, 3),
+                 r.stamp.commit if r.stamp else None, freshness(r.stamp, head)] for f, r in res.files.items()}
+    newest = None
+    if res.reports:
+        s = res.newest
+        newest = {"commit": s.commit if s else None, "finished": s.finished if s else None, "freshness": freshness(s, head)}
+    return {"files": files, "reports": res.reports, "newest": newest, "skipped": res.skipped}
+
+
 def _full_sha(repo: Path) -> str:
     out = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, text=True)
     return out.stdout.strip() or "HEAD"
@@ -108,6 +121,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--config", type=Path, help="codemap.toml (must exist when given); without zones the map is a plain treemap")
     ap.add_argument("--junit", type=Path, nargs="*", default=None,
                     help="JUnit XML reports; each test file shows the newest report that ran it")
+    ap.add_argument("--junit-dir", type=Path, default=None,
+                    help="a folder of JUnit XML reports (its *.xml, ordered by their finish stamp); empty or missing: 'no run yet'")
     ap.add_argument("--sites", default="", help="comma-separated repo names of the same owner that publish a code map (the menu)")
     ap.add_argument("--site-base", default="", help="URL prefix of the sites in the menu (default: the owner's GitHub Pages; '../' when one host serves them side by side)")
     ap.add_argument("--out", type=Path, default=Path("codemap-out"), help="output directory; writes index.html")
@@ -127,11 +142,12 @@ def main(argv: list[str] | None = None) -> int:
     idx = Index.of(tuple(sorted(set(files) | set(hist.paths))))  # paths that existed once still place old issues
     raw = json.loads(args.issues.read_text(encoding="utf-8")) if args.issues else []
     tests = None
-    if args.junit is not None:
-        res = load_results(sorted(args.junit), frozenset(files), cfg.extensions)
-        tests = {"files": {f: [r.state, r.passed, r.failed, r.skipped, r.when, round(r.seconds, 3)] for f, r in res.files.items()},
-                 "newest": res.newest, "reports": res.reports}
-        print(f"codemap: {res.reports} test reports, {len(res.files)} test files with a verdict", file=sys.stderr)
+    if args.junit is not None or args.junit_dir is not None:
+        paths = [*(args.junit or []), *(reports_in(args.junit_dir) if args.junit_dir else [])]
+        res = load_results(sorted(paths), frozenset(files), cfg.extensions)
+        tests = tests_data(res, _full_sha(args.repo))
+        unreadable = f", unreadable: {', '.join(res.skipped)}" if res.skipped else ""
+        print(f"codemap: {res.reports} test reports, {len(res.files)} test files with a verdict{unreadable}", file=sys.stderr)
 
     repo_name = os.environ.get("GITHUB_REPOSITORY") or args.repo.resolve().name
     data = {"paths": hist.paths,

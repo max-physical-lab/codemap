@@ -14,15 +14,20 @@ svg .tile.mod.none{fill:var(--cell)}
 .legend b.none{background:var(--cell);border:1px solid var(--rule);width:8px;height:8px}
 .legend .note{color:var(--muted)}
 .seg button[disabled]{pointer-events:none}
+.fig .d b.stale{font-weight:600;color:var(--fail)}
+.fig .d .sha{font-family:var(--mono)}
+.fig .d.wrap{white-space:normal;max-width:34ch}
 """
 
 
 def render_tests(data: dict, meta: Meta) -> str:
-    """`data`: testFiles ([[path, lines, target]], cli.page_test_files), tests ({files: path -> [state, passed, failed, skipped, when, seconds],
-    newest, reports} or None), zones, treeUrl."""
-    tests = data.get("tests") or {}
-    page = {"files": data.get("testFiles", []), "verdicts": tests.get("files") or {}, "newest": tests.get("newest", ""),
-            "reports": tests.get("reports", 0), "zones": data.get("zones", []), "treeUrl": data.get("treeUrl", ""),
+    """`data`: testFiles ([[path, lines, target]], cli.page_test_files), tests (None without a report source, else cli.tests_data:
+    files, reports, newest, skipped), zones, treeUrl. `source`: the repo has a report folder or files, so an empty one reads 'no run yet'."""
+    tests = data.get("tests")
+    t = tests or {}
+    page = {"files": data.get("testFiles", []), "source": tests is not None, "verdicts": t.get("files") or {},
+            "reports": t.get("reports", 0), "newest": t.get("newest"), "skipped": t.get("skipped", []),
+            "zones": data.get("zones", []), "treeUrl": data.get("treeUrl", ""),
             "repo": meta.repo, "built": {"sha": meta.sha, "at": meta.generated.isoformat()}}
     name = escape(meta.repo.partition("/")[2] or meta.repo)
     return f"""<!doctype html>

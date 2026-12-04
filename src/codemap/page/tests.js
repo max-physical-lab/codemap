@@ -9,14 +9,15 @@
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const num = (n) => Math.round(n).toLocaleString("en");
   const secs = (s) => (s < 1 ? `${s.toFixed(2)} s` : s < 90 ? `${s.toFixed(s < 10 ? 1 : 0)} s` : s < 5400 ? `${(s / 60).toFixed(1)} min` : `${(s / 3600).toFixed(1)} h`);
-  const when = C.isoLocal; // local "YYYY-MM-DD HH:MM"
+  const short = (c) => (c ? String(c).slice(0, 8) : ""); // a commit as the map's playhead shows it
+  const reportText = (v) => (v[4] == null ? "no stamp" : `${C.stamp(v[4])} · ${short(v[6])}`); // a verdict's report: finish time, commit
   const store = {
     get(k, d) { try { const v = localStorage.getItem("codemap:tests:" + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem("codemap:tests:" + k, JSON.stringify(v)); } catch (e) { /* storage blocked: memory only */ } },
   };
   const zc = (z) => { const i = D.zones.findIndex((x) => x.id === z.id); return i < 0 ? "var(--muted)" : `var(--zc${i % 6})`; };
 
-  // a file: its path, lines, target and verdict [state, passed, failed, skipped, when, seconds] (null = no report ran it)
+  // a file: its path, lines, target and verdict [state, passed, failed, skipped, finished, seconds, commit, freshness] (null = no report ran it)
   const files = D.files.map(([path, lines, target]) => ({ path, lines, target, v: D.verdicts[path] || null }));
   const byPath = new Map(files.map((f) => [f.path, f]));
   const state = (f) => (f.v ? f.v[0] : "none");
@@ -37,11 +38,29 @@
     if (hasReports) {
       html += `<div class="fig"><span class="label">Failing cases</span><span class="n${f ? " bad" : ""}">${num(f)}</span>` +
         `<span class="d"><span>of ${num(p + f + s)} run${s ? ` · ${num(s)} skipped` : ""}</span></span></div>` +
-        `<div class="fig"><span class="label">Run time</span><span class="n">${secs(t)}</span><span class="d"><span>summed over files</span></span></div>` +
-        `<div class="fig"><span class="label">Newest report</span><span class="n">${esc(when(D.newest).slice(5) || "—")}</span>` +
-        `<span class="d"><span>${num(D.reports)} report${D.reports === 1 ? "" : "s"} · ${esc(C.zone(Date.now() / 1000))}</span></span></div>`;
+        `<div class="fig"><span class="label">Run time</span><span class="n">${secs(t)}</span><span class="d"><span>summed over files</span></span></div>`;
     }
+    if (D.source) html += newestFig() + unreadableFig();
     $("stats").innerHTML = html;
+  }
+  // the newest report by its finish stamp (results.py): its time, its commit, and whether it ran the build clone's HEAD
+  function newestFig() {
+    const n = D.newest, reports = `${num(D.reports)} report${D.reports === 1 ? "" : "s"}`;
+    let value, detail;
+    if (!D.reports) { value = "no run yet"; detail = "<span>no report in its folder</span>"; }
+    else if (!n || n.freshness === "no stamp") { value = "no stamp"; detail = `<span>${reports}, none stamped</span>`; }
+    else {
+      value = C.stamp(n.finished);
+      detail = `<span class="sha">${esc(short(n.commit))}</span>` + (n.freshness === "stale" ? `<b class="stale">stale</b>` : "<span>fresh</span>") +
+        `<span>${reports} · ${esc(C.zone(Date.now() / 1000))}</span>`;
+    }
+    return `<div class="fig"><span class="label">Newest report</span><span class="n">${esc(value)}</span><span class="d">${detail}</span></div>`;
+  }
+  // the reports that did not parse, named (results.py skips them)
+  function unreadableFig() {
+    if (!D.skipped.length) return "";
+    return `<div class="fig"><span class="label">Unreadable</span><span class="n bad">${num(D.skipped.length)}</span>` +
+      `<span class="d wrap">${esc(D.skipped.join(", "))}</span></div>`;
   }
   function drawLegend(hidden) {
     const area = { lines: "area = lines of test code", cases: "area = test cases in the newest report", time: "area = run time in the newest report" }[view.size];
@@ -67,8 +86,8 @@
     const tone = { pass: "var(--pass)", fail: "var(--fail)", skip: "var(--mid)", none: "var(--cell)" }[state(f)];
     return { title: name, sub: dir, swatch: tone,
       rows: [["Exercises", f.target ? f.target + "/" : "no repo code"], ["Lines", num(f.lines)], ["Cases", said || "no report ran it"],
-             ["Run time", v ? secs(v[5] || 0) : ""], ["Report", v ? when(v[4]) : ""]],
-      tags: state(f) === "fail" ? [["failing", "bad"], ["opens the file", "link"]] : [["opens the file", "link"]] };
+             ["Run time", v ? secs(v[5] || 0) : ""], ["Report", v ? reportText(v) : ""]],
+      tags: [...(state(f) === "fail" ? [["failing", "bad"]] : []), ...(v && v[7] === "stale" ? [["stale", "bad"]] : []), ["opens the file", "link"]] };
   }
   function folderCard(t, inside) {
     const fail = inside.filter((f) => state(f) === "fail").length;

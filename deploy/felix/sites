@@ -1,2 +1,3 @@
-# owner/repo of every repo whose code map felix builds and serves (http://100.118.39.104:8740/<repo>/); each needs .github/codemap.toml
-max-physical-lab/stewart-platform-2-0
+# owner/repo [folder] of every repo whose code map felix builds and serves (http://100.118.39.104:8740/<repo>/); each needs .github/codemap.toml.
+# folder (optional): where that repo's test runs write their JUnit XML, relative to its checkout on felix (~/project/<owner>/<name>/).
+max-physical-lab/stewart-platform-2-0 design/out/estimates/junit

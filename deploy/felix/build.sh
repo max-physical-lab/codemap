@@ -11,6 +11,11 @@ set -eu
 export GH_TOKEN GIT_LFS_SKIP_SMUDGE=1 GIT_TERMINAL_PROMPT=0
 here=$(cd "$(dirname "$0")" && pwd)
 cm=$(cd "$here/../.." && pwd)  # this codemap checkout
+# this checkout follows origin's main (felix served a 12-03 page for 9 days: a pull was nobody's job); a changed checkout starts this script over
+if [ -z "${CODEMAP_PULLED:-}" ]; then
+  git -C "$cm" -c credential.helper= -c 'credential.helper=!gh auth git-credential' pull -q --ff-only 2>/dev/null || echo "codemap: could not move its own checkout to origin's main (the page is built from what is here)" >&2
+  CODEMAP_PULLED=1 exec sh "$0" "$@"
+fi
 root=${CODEMAP_HOME:-$HOME/codemap-sites}
 mkdir -p "$root/repos" "$root/www" "$root/state"
 git_() { git -c credential.helper= -c 'credential.helper=!gh auth git-credential' "$@"; }

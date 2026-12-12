@@ -5,6 +5,7 @@
 # is rendered again only when the commit, the issues, the test reports or this codemap checkout changed. The new site replaces the old in
 # one rename. Test reports: the JUnit XML in the folder ./sites names for the repo, in its checkout on felix (~/project/<owner>/<name>/
 # <folder>); src/codemap/results.py reads it, each test file shows the newest report that ran it (by its finish stamp). Nothing else is read.
+# The folder is filled by the repo's own test runs (stewart: tests/junitstamp.py, a pytest plugin that stamps commit and finish), no longer by hand (#1).
 set -eu
 . "$HOME/.secrets/gh-token.env"  # GH_TOKEN (launchd does not read ~/.zshenv)
 export GH_TOKEN GIT_LFS_SKIP_SMUDGE=1 GIT_TERMINAL_PROMPT=0

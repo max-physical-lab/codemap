@@ -267,15 +267,6 @@
       return part ? part.value : "";
     } catch (e) { return ""; }
   }
-  // an ISO stamp as local "YYYY-MM-DD HH:MM"; a stamp with no zone is UTC (results.py), a bad one is ""
-  function isoLocal(iso) {
-    const s = String(iso || "");
-    const ms = Date.parse(/(?:[zZ]|[+-]\d\d:?\d\d)$/.test(s) || !s.includes("T") ? s : s + "Z");
-    if (!Number.isFinite(ms)) return "";
-    const d = new Date(ms);
-    return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
-  }
-
 
   // ---- issue timeline (issues.html): open counts over time and the window's flow, from each issue's opened/closed times ----
   const sevKey = (s) => (s === "high" || s === "mid" ? s : "low");
@@ -358,5 +349,5 @@
     return { lines, real, zones: all.filter((z) => used.has(z)) };
   }
 
-  globalThis.codemapCore = { testPlacement, placeDots, zoneOf, touchIndex, lastTouch, totals, heat, makeState, seek, linesMap, tree, collapse, squarify, layout, rankOf, target, issuesAt, under, lookback, day, clock, stamp, tzOffset, zone, isoLocal, openSeries, flow, packLanes, zoomWindow };
+  globalThis.codemapCore = { testPlacement, placeDots, zoneOf, touchIndex, lastTouch, totals, heat, makeState, seek, linesMap, tree, collapse, squarify, layout, rankOf, target, issuesAt, under, lookback, day, clock, stamp, tzOffset, zone, openSeries, flow, packLanes, zoomWindow };
 })();

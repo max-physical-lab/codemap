@@ -119,13 +119,8 @@ test("the linear look-back scale gives every commit the same width and even tick
   assert.equal(C.lookback(1001).linear, false);
 });
 
-test("local time: a stamp with no zone is UTC, and the formatters read the viewer's clock", () => {
+test("local time: the formatters read the viewer's clock", () => {
   const t = Date.UTC(2026, 11, 4, 8, 34) / 1000, d = new Date(t * 1000), p = (v) => String(v).padStart(2, "0");
-  const local = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
-  assert.equal(C.isoLocal("2026-12-04T08:34:00"), local);
-  assert.equal(C.isoLocal("2026-12-04T08:34:00Z"), local);
-  assert.equal(C.isoLocal("2026-12-04T16:34:00+08:00"), local);
-  assert.equal(C.isoLocal("bad"), ""); assert.equal(C.isoLocal(null), "");
   assert.equal(C.clock(t), `${p(d.getHours())}:${p(d.getMinutes())}`);
   assert.equal(C.stamp(t), `${C.day(t)}, ${C.clock(t)}`);
   assert.equal(C.tzOffset(t), -d.getTimezoneOffset() * 60);

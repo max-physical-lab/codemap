@@ -181,3 +181,13 @@ test("each test file sits under the code folder it exercises, in that folder's z
   assert.ok(inside(by["a/sub"], by["a/sub/test_x.py"]) && inside(by["a/sub"], by["a/sub/test_x.py (2)"]));
   assert.equal(lay.bands.length, 3);
 });
+
+test("an empty test list lays out no band, so the Tests page's Failing filter finds nothing to read a caption from", () => {
+  const P = C.testPlacement([], ZONES);
+  assert.deepEqual(P.zones, []);
+  const lay = C.layout(P.lines, P.zones, null);
+  assert.deepEqual(lay.bands, []);
+  assert.deepEqual(lay.tiles, []);
+  const one = C.layout(new Map([["a/x.py", 10]]), [], null);  // no zones configured, one file: still one unnamed band
+  assert.equal(one.bands.length, 1);
+});

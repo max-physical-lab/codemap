@@ -104,7 +104,7 @@
     });
   }
   function groups(lines, zones) {
-    if (!zones.length) return [{ zone: null, nodes: [...tree(lines, "", []).kids.values()].map(collapse) }];
+    if (!zones.length) { const nodes = [...tree(lines, "", []).kids.values()].map(collapse); return nodes.length ? [{ zone: null, nodes }] : []; }  // no files: no band (the pages show their empty state)
     return zones.map((z) => ({
       zone: z,
       nodes: z.paths.map((t) => collapse(tree(lines, t, z.exclude || []))).filter((n) => n.size > 0),

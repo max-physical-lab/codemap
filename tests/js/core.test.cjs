@@ -186,3 +186,21 @@ test("an empty test list lays out no band, so the Tests page's Failing filter fi
   const one = C.layout(new Map([["a/x.py", 10]]), [], null);  // no zones configured, one file: still one unnamed band
   assert.equal(one.bands.length, 1);
 });
+
+test("an owner holds a path through its longest matching prefix, whole segments only", () => {
+  const owners = [{ id: "A", paths: ["host"] }, { id: "B", paths: ["host/cal", "vision"] }, { id: "C", paths: [] }];
+  assert.equal(C.ownerOf(owners, "host/cal/x.py"), 1);
+  assert.equal(C.ownerOf(owners, "host/calrun/x.py"), 0);  // `host/cal` is not a prefix of `host/calrun`
+  assert.equal(C.ownerOf(owners, "host"), 0);
+  assert.equal(C.ownerOf(owners, "tests/t.py"), -1);
+});
+
+test("fitBands gives the map the window's shape, never squeezing a band below its minimum", () => {
+  for (const [w, h] of [[1400, 700], [900, 1400]]) {
+    const lay = C.layout(FILES, ZONES, null, C.fitBands(ZONES.length, w, h));
+    assert.ok(Math.abs(lay.height / lay.width - h / w) < 1e-9, `${w}x${h}`);
+  }
+  const wide = C.layout(FILES, ZONES, null, C.fitBands(ZONES.length, 4000, 300));
+  assert.ok(wide.bands.every((b) => b.h >= 150 - 1e-9));
+  assert.deepEqual(C.layout(FILES, ZONES, null).bands, C.layout(FILES, ZONES, null, undefined).bands);  // default unchanged
+});

@@ -25,12 +25,23 @@ class Zone:
 
 
 @dataclass(frozen=True)
+class Owner:
+    """Who answers for which code (a person, a team, an agent): the Owners layer colours their paths. No paths: listed only (they
+    work across the map). The longest matching path wins, so an owner of `host/cal` beats one of `host`."""
+    id: str
+    name: str
+    summary: str = ""
+    paths: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class Config:
     zones: tuple[Zone, ...] = ()
     extensions: tuple[str, ...] = DEFAULT_EXTENSIONS
     units: tuple[str, ...] = ()  # glob patterns of folders the repo layer draws as one tile (a study, a dataset)
     caps: dict[str, str] = field(default_factory=dict)  # [caps]: per kind or extension, "500 lines" / "2 MB" (caps.py)
     ignore: tuple[str, ...] = ()  # paths (folder or file) left off the map entirely: generated or vendored files nobody reads
+    owners: tuple[Owner, ...] = ()  # [[owner]] in display order
 
 
 def parse(data: dict) -> Config:
@@ -51,7 +62,25 @@ def parse(data: dict) -> Config:
     caps = {str(k): str(v) for k, v in data.get("caps", {}).items()}
     Caps.of(caps)  # fail on a bad spec at load, not at render
     ignore = tuple(str(i).strip("/") for i in data.get("ignore", []))
-    return Config(tuple(zones), extensions, units, caps, ignore)
+    return Config(tuple(zones), extensions, units, caps, ignore, _owners(data.get("owner", [])))
+
+
+def _owners(entries: list[dict]) -> tuple[Owner, ...]:
+    owners, ids, claimed = [], set(), {}
+    for o in entries:
+        oid = str(o["id"])
+        if oid in ids:
+            raise ValueError(f"duplicate owner id: {oid}")
+        ids.add(oid)
+        paths = tuple(str(p).strip("/") for p in o.get("paths", []))
+        for p in paths:
+            if not p:
+                raise ValueError(f"owner {oid}: an empty path would claim the whole repo; leave `paths` out instead")
+            if p in claimed:  # two owners of one path: the map could colour it only one way, silently
+                raise ValueError(f"path {p!r} has two owners: {claimed[p]} and {oid}")
+            claimed[p] = oid
+        owners.append(Owner(oid, str(o.get("name", oid)), str(o.get("summary", "")), paths))
+    return tuple(owners)
 
 
 def load(path: Path | None) -> Config:

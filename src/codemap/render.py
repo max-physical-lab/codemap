@@ -14,12 +14,14 @@ TOKENS = ("--bg:#ffffff;--ink:#14161a;--ink2:#3d434d;--muted:#6f7682;--rule:#e2e
           "--accent:#1d47c8;--tip-bg:#14161a;--tip-fg:#ffffff;--high:#c42b2b;--mid:#b8780f;--low:#7a818c;"
           "--pass:#2f7d4f;--fail:#c42b2b;--veil:rgba(255,255,255,.72);"
           "--k-code:#cdd7f2;--k-test:#d3e8d9;--k-data:#efe0bf;--k-docs:#e2d8f1;--k-media:#f1d6da;"
-          "--zc0:#2e8a6c;--zc1:#b3741a;--zc2:#8752bd;--zc3:#c0465d;--zc4:#4f7d8f;--zc5:#7a818c")
+          "--zc0:#2e8a6c;--zc1:#b3741a;--zc2:#8752bd;--zc3:#c0465d;--zc4:#4f7d8f;--zc5:#7a818c;"
+          "--o0:#d1453b;--o1:#e08a1e;--o2:#2f9a5a;--o3:#2f6fd6;--o4:#8a4fd0;--o5:#1aa3b8;--o6:#d0449a;--o7:#8c7a1c;--o8:#9a5a32;--o9:#22357a")
 DARK = ("--bg:#101215;--ink:#eceef1;--ink2:#c3c8d0;--muted:#8d949e;--rule:#2a2e35;--cell:#1f2329;--cell2:#171a1f;"
         "--accent:#7d9cff;--tip-bg:#eceef1;--tip-fg:#101215;--high:#ff6b62;--mid:#e2a73a;--low:#8d949e;"
         "--pass:#4fb878;--fail:#ff6b62;--veil:rgba(16,18,21,.72);"
         "--k-code:#2b3550;--k-test:#24392c;--k-data:#41361f;--k-docs:#352c45;--k-media:#462a30;"
-        "--zc0:#55c29a;--zc1:#e0a74a;--zc2:#b98ae8;--zc3:#ef7f92;--zc4:#7fb0c2;--zc5:#8d949e;color-scheme:dark")
+        "--zc0:#55c29a;--zc1:#e0a74a;--zc2:#b98ae8;--zc3:#ef7f92;--zc4:#7fb0c2;--zc5:#8d949e;"
+        "--o0:#ff6b62;--o1:#f2a443;--o2:#57c784;--o3:#6f9dff;--o4:#b48cf0;--o5:#4fd0e0;--o6:#f07cc0;--o7:#cdb94a;--o8:#d08c5e;--o9:#8f9ff0;color-scheme:dark")
 SIDE = "max(20px,env(safe-area-inset-left,0px))"
 SIDE_R = "max(20px,env(safe-area-inset-right,0px))"
 
@@ -78,7 +80,17 @@ box-shadow:0 1px 2px rgba(0,0,0,.25);transition:transform .15s}}
 .legend b.out{{background:transparent;border:1.8px solid var(--fail);width:8px;height:8px}}
 .legend .ramp{{width:56px;height:8px;border-radius:2px;background:linear-gradient(90deg,var(--cell),var(--accent));display:inline-block;vertical-align:0;margin:0 6px}}
 .wrap{{overflow-x:auto;padding-block:6px 24px;padding-left:max(8px,env(safe-area-inset-left,0px));padding-right:max(8px,env(safe-area-inset-right,0px));-webkit-overflow-scrolling:touch}}
-svg.arch{{display:block;width:100%;min-width:760px;height:auto}}
+svg.arch{{display:block;margin:0 auto;max-width:none;height:auto}}
+.seg.zoom button{{padding:0 11px;font-variant-numeric:tabular-nums}}
+.seg.zoom #zoom-fit{{min-width:52px}}
+.legend .chip{{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border:1px solid var(--rule);border-radius:999px;
+background:transparent;cursor:pointer;font-size:12px;color:var(--ink2);white-space:nowrap}}
+.legend .chip span{{color:var(--muted)}}
+.legend .chip b{{margin-right:0;border-radius:50%}}
+.legend .chip b.free{{background:transparent;border:1.5px dashed var(--muted);width:7px;height:7px}}
+.legend .chip[aria-pressed="true"]{{border-color:var(--ink);color:var(--ink)}}
+.legend .osum{{flex-basis:100%;color:var(--ink2)}}
+.legend .osum b{{width:auto;height:auto;margin-right:6px;font-weight:600}}
 svg .zonerule{{stroke-width:2}}
 svg .zone{{fill:transparent}}
 svg .cap{{font:600 11px var(--sans);letter-spacing:.08em;fill:var(--ink)}}
@@ -89,6 +101,10 @@ svg .tile.mod{{fill:var(--cell)}}
 svg .glow{{fill:var(--accent);pointer-events:none}}
 svg .tile.mod.pass{{fill:var(--pass);fill-opacity:.32}}
 svg .tile.mod.fail{{fill:var(--fail);fill-opacity:.85}}
+svg .tile.mod.owned{{fill-opacity:.38}}
+svg .own{{fill:none;stroke-width:2.6;pointer-events:none}}
+svg .ownb{{pointer-events:none}}
+svg .ownt{{font:700 10.5px var(--sans);fill:#fff;pointer-events:none}}
 svg .tile.dir.fail{{stroke:var(--fail);stroke-opacity:1;stroke-width:1.4}}
 svg .tile.k0{{fill:var(--k-code)}}svg .tile.k1{{fill:var(--k-test)}}svg .tile.k2{{fill:var(--k-data)}}svg .tile.k3{{fill:var(--k-docs)}}svg .tile.k4{{fill:var(--k-media)}}
 svg .tile.unit{{fill:var(--k-data);stroke:var(--ink);stroke-width:1}}
@@ -220,11 +236,12 @@ def render(data: dict, meta: Meta) -> str:
 <div class="bar">
 {nav("map")}
 <div class="grp"><span class="label">Layer</span>
-<span class="seg" role="group" aria-label="Map layer"><button type="button" id="layer-activity" aria-pressed="true">Activity</button><button type="button" id="layer-repo" aria-pressed="false">Repo</button></span>
+<span class="seg" role="group" aria-label="Map layer"><button type="button" id="layer-activity" aria-pressed="true">Activity</button><button type="button" id="layer-repo" aria-pressed="false">Repo</button><button type="button" id="layer-owners" aria-pressed="false">Owners</button></span>
 <button type="button" class="hbtn" id="history" aria-pressed="false"><svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.6"/><path d="M7 3.8V7l2.2 1.6"/></svg>History</button></div>
 <div class="grp end"><span class="label">Display</span>
 <label class="opt"><input type="checkbox" id="done"> Completed issues</label>
-<label class="opt">Dot size <input type="range" id="dot" min="0.5" max="2.5" step="0.1" aria-label="Dot size"></label></div>
+<label class="opt">Dot size <input type="range" id="dot" min="0.5" max="2.5" step="0.1" aria-label="Dot size"></label>
+<span class="seg zoom" role="group" aria-label="Zoom (keys − + 0)"><button type="button" id="zoom-out" aria-label="Zoom out">−</button><button type="button" id="zoom-fit" title="Fit the whole map in the window (0)">Fit</button><button type="button" id="zoom-in" aria-label="Zoom in">+</button></span></div>
 </div>
 <p class="legend" id="legend"></p>
 </header>

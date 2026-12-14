@@ -31,3 +31,19 @@ def test_ignore_matches_a_folder_or_file_by_whole_path_segment():
     cfg = parse({"ignore": ["typings/", "a/b.py"]})
     assert ignored("typings/mujoco/_enums.pyi", cfg) and ignored("a/b.py", cfg)
     assert not ignored("typings_x/a.py", cfg) and not ignored("a/b.pyc", cfg)
+
+
+def test_owners_keep_order_and_paths_may_be_empty():
+    cfg = parse({"owner": [{"id": "A1", "name": "Ops", "summary": "runs it", "paths": ["host/cal/"]}, {"id": "A0", "name": "Lead"}]})
+    assert [(o.id, o.paths) for o in cfg.owners] == [("A1", ("host/cal",)), ("A0", ())]
+    assert cfg.owners[0].summary == "runs it" and cfg.owners[1].summary == ""
+
+
+@pytest.mark.parametrize("owners", [
+    [{"id": "A", "paths": ["x"]}, {"id": "A", "paths": ["y"]}],  # one id twice
+    [{"id": "A", "paths": ["x"]}, {"id": "B", "paths": ["x/"]}],  # one path, two owners
+    [{"id": "A", "paths": ["/"]}],  # the empty path would own the whole repo
+])
+def test_bad_owners_rejected(owners):
+    with pytest.raises(ValueError):
+        parse({"owner": owners})

@@ -116,11 +116,12 @@
     for (const g of groups(lines, zones)) g.nodes.forEach(walk);
     return rank;
   }
-  function layout(lines, zones, rank) {
+  // `bandsTotal`: the bands' summed height (default BANDS_TOTAL), so the map can take the window's shape (fitBands).
+  function layout(lines, zones, rank, bandsTotal = BANDS_TOTAL) {
     const gs = groups(lines, zones);
     const totals = gs.map((g) => g.nodes.reduce((a, n) => a + n.size, 0));
     const grand = totals.reduce((a, b) => a + b, 0) || 1;
-    const spare = Math.max(BANDS_TOTAL - gs.length * MIN_BAND, 0);
+    const spare = Math.max(bandsTotal - gs.length * MIN_BAND, 0);
     const bands = [], tiles = [];
     let y = MARGIN;
     gs.forEach((g, i) => {
@@ -130,6 +131,20 @@
       y += h + BAND_GAP;
     });
     return { width: WIDTH, height: gs.length ? y - BAND_GAP + MARGIN : 2 * MARGIN, bands, tiles };
+  }
+
+  // The bands' total height that gives a map of `bands` zones the aspect of a w × h box (the page's Fit). Never below every band
+  // at its minimum: a window wider than that gets a map narrower than the window instead.
+  function fitBands(bands, w, h) {
+    const want = (WIDTH * h) / Math.max(w, 1) - 2 * MARGIN - Math.max(bands - 1, 0) * BAND_GAP;
+    return Math.max(want, bands * MIN_BAND);
+  }
+
+  // ---- owners: the owner of a path is the one whose path holds it most closely (`host/cal` beats `host`); -1 for none ----
+  function ownerOf(owners, path) {
+    let best = -1, len = -1;
+    owners.forEach((o, i) => { for (const p of o.paths) if (p.length > len && under(path, p)) { best = i; len = p.length; } });
+    return best;
   }
 
   // ---- where an issue's dot goes: the innermost tile holding every path it names, else its zone, else the top row ----
@@ -349,5 +364,5 @@
     return { lines, real, zones: all.filter((z) => used.has(z)) };
   }
 
-  globalThis.codemapCore = { testPlacement, placeDots, zoneOf, touchIndex, lastTouch, totals, heat, makeState, seek, linesMap, tree, collapse, squarify, layout, rankOf, target, issuesAt, under, lookback, day, clock, stamp, tzOffset, zone, openSeries, flow, packLanes, zoomWindow };
+  globalThis.codemapCore = { testPlacement, placeDots, zoneOf, touchIndex, lastTouch, totals, heat, makeState, seek, linesMap, tree, collapse, squarify, layout, fitBands, ownerOf, rankOf, target, issuesAt, under, lookback, day, clock, stamp, tzOffset, zone, openSeries, flow, packLanes, zoomWindow };
 })();

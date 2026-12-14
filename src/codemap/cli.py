@@ -138,6 +138,10 @@ def main(argv: list[str] | None = None) -> int:
         for top in z.paths:
             if not any(f == top or f.startswith(top + "/") for f in files):
                 print(f"codemap: warning: zone {z.id}: {top!r} is not tracked in this repo", file=sys.stderr)
+    for o in cfg.owners:
+        for top in o.paths:
+            if not any(f == top or f.startswith(top + "/") for f in files):
+                print(f"codemap: warning: owner {o.id}: {top!r} is not tracked in this repo", file=sys.stderr)
     hist = read_history(args.repo, cfg.extensions, cfg.ignore)
     idx = Index.of(tuple(sorted(set(files) | set(hist.paths))))  # paths that existed once still place old issues
     raw = json.loads(args.issues.read_text(encoding="utf-8")) if args.issues else []
@@ -154,7 +158,8 @@ def main(argv: list[str] | None = None) -> int:
             "commits": [[c.time, c.sha, c.subject, [x for pair in c.deltas for x in pair]] for c in hist.commits],
             "zones": [{"id": z.id, "caption": z.caption, "paths": list(z.paths), "exclude": list(z.exclude)} for z in cfg.zones],
             "issues": issues_data(raw, idx), "tests": tests, "commitUrl": f"https://github.com/{repo_name}/commit/",
-            "treeUrl": f"https://github.com/{repo_name}/tree/{_full_sha(args.repo)}/", "repoLayer": repo_data(args.repo, cfg, files)}
+            "treeUrl": f"https://github.com/{repo_name}/tree/{_full_sha(args.repo)}/", "repoLayer": repo_data(args.repo, cfg, files),
+            "owners": [{"id": o.id, "name": o.name, "summary": o.summary, "paths": list(o.paths)} for o in cfg.owners]}
     data["testFiles"] = page_test_files(data["repoLayer"], tests and tests["files"])
     if not data["commits"]:
         print("codemap: error: no commits in the checkout's history", file=sys.stderr)

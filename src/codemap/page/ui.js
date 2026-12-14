@@ -1,4 +1,4 @@
-// The page: the map now (or at the playhead in History mode), two layers, hover cards, and the History dock.
+// The page: the map now (or at the playhead in History mode), three layers, zoom, hover cards, and the History dock.
 "use strict";
 (function () {
   const C = globalThis.codemapCore;
@@ -46,9 +46,16 @@
     if (i >= 0) { zoneStats[i].files++; zoneStats[i].bytes += r.bytes; if (r.weight > 1) zoneStats[i].over++; }
   }
 
+  // ---- owners ([[owner]] in the config): each with paths gets a colour in order; those without work across the map ----
+  const OW = D.owners || [];
+  const OCOL = []; { let k = 0; OW.forEach((o, i) => { OCOL[i] = o.paths.length ? k++ : -1; }); }
+  const oc = (i) => `var(--o${OCOL[i] % 10})`;
+
   const view = { history: false, range: [0, N - 1], cursor: N - 1, playing: false, speed: store.get("speed", 30),
-                 done: store.get("done", false), dot: store.get("dot", 1), layer: store.get("layer", "activity") };
-  const layerOk = { activity: true, repo: RL.files.length > 0 };
+                 done: store.get("done", false), dot: store.get("dot", 1), layer: store.get("layer", "activity"),
+                 zoom: store.get("zoom", 1), focus: -1 };
+  const LAYERS = ["activity", "repo", "owners"];
+  const layerOk = { activity: true, repo: RL.files.length > 0, owners: OW.some((o) => o.paths.length) };
   if (!layerOk[view.layer]) view.layer = "activity";
   const state = C.makeState(D.paths.length);
   let rank = null;
@@ -83,8 +90,16 @@
     if (view.layer === "repo") {
       layer = KINDS.map((k) => `<span><b style="background:var(--k-${k})"></b>${k}</span>`).join("") +
         `<span><b class="out"></b>over its cap</span><span>area = size ÷ cap for its type</span>`;
+    } else if (view.layer === "owners") {
+      const chip = (o, i) => `<button type="button" class="chip" data-o="${i}" aria-pressed="${view.focus === i}" title="${esc(o.summary)}">` +
+        `<b class="${o.paths.length ? "" : "free"}"${o.paths.length ? ` style="background:${oc(i)}"` : ""}></b>${esc(o.id)} <span>${esc(o.name)}</span></button>`;
+      const mapped = OW.map((o, i) => [o, i]).filter(([o]) => o.paths.length), free = OW.map((o, i) => [o, i]).filter(([o]) => !o.paths.length);
+      layer = mapped.map(([o, i]) => chip(o, i)).join("") +
+        (free.length ? `<span class="label">Across the map</span>` + free.map(([o, i]) => chip(o, i)).join("") : "") +
+        (view.focus >= 0 ? `<span class="osum"><b>${esc(OW[view.focus].id)}</b> ${esc(OW[view.focus].summary || OW[view.focus].name)}</span>`
+                         : `<span class="osum">Click an owner to show only their part</span>`);
     } else layer = `<span>earlier<span class="ramp"></span>just changed</span>`;
-    const name = { activity: "Activity", repo: "Repo" }[view.layer];
+    const name = { activity: "Activity", repo: "Repo", owners: "Owners" }[view.layer];
     $("legend").innerHTML = `<span class="label">${name}</span>${layer}`; // issue colours: the counts in the header are their key
   }
 
@@ -124,12 +139,22 @@
              ["Cap", `${r.cap} · ${pct}% used`]],
       tags: r.weight > 1 ? [["over its cap", "bad"], ...(r.binary || r.kind >= 2 ? [["Git LFS candidate", ""]] : [["split it", ""]])] : [] };
   }
+  // ---- size: Fit lays the map out in the shape of the room under the header, then draws it to fit; zoom scales that ----
+  const wrapEl = document.querySelector(".wrap"), topEl = document.querySelector(".top");
+  function room() {
+    const cs = getComputedStyle(wrapEl), sticky = getComputedStyle(topEl).position === "sticky";
+    const w = wrapEl.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    const h = window.innerHeight - (sticky ? topEl.offsetHeight : 0) - parseFloat(cs.paddingTop) -
+      (view.history ? $("dock").offsetHeight + 8 : parseFloat(cs.paddingBottom));
+    return { w: Math.max(w, 240), h: Math.max(h, 240) };
+  }
   function draw() {
     cards = [];
+    drawLegend(); // first: the legend's height is part of the room the map fits in
     C.seek(state, commits, view.cursor);
-    const repoOn = view.layer === "repo";
-    const zones = repoOn ? repoZones : D.zones;
-    const lay = repoOn ? C.layout(repoSizes, repoZones, null) : C.layout(C.linesMap(D.paths, state.lines), D.zones, rank);
+    const repoOn = view.layer === "repo", ownOn = view.layer === "owners";
+    const zones = repoOn ? repoZones : D.zones, box = room(), fit = C.fitBands(zones.length || 1, box.w, box.h);
+    const lay = repoOn ? C.layout(repoSizes, repoZones, null, fit) : C.layout(C.linesMap(D.paths, state.lines), D.zones, rank, fit);
     const now = view.history ? T[view.cursor] : Infinity;
     const r = 9.5 * view.dot, step = 21 * view.dot, k = view.cursor, tk = tau();
     const items = [], across = [], byN = new Map();
@@ -154,11 +179,22 @@
         `<text class="cap" x="${b.x + 16}" y="${(b.y + 17).toFixed(1)}">${esc(name.toUpperCase())}</text>`,
         `<text class="capn" x="${b.x + b.w}" y="${(b.y + 17).toFixed(1)}" text-anchor="end">${amount}</text>`);
     });
+    const heads = [], ownerAt = [];
     for (const t of lay.tiles) {
-      let cls = t.dir ? "dir" : "mod", wrapA = null;
+      let cls = t.dir ? "dir" : "mod", wrapA = null, fill = "";
       const after = [];
       let info;
-      if (repoOn) {
+      if (ownOn) {
+        info = codeCard(t);
+        const o = C.ownerOf(OW, t.path), parent = t.depth > 1 ? ownerAt[t.depth - 1] : -1;
+        ownerAt[t.depth] = o;
+        if (o >= 0) {
+          info.rows.push(["Owner", `${OW[o].id} · ${OW[o].name}`]); info.list = OW[o].summary; info.swatch = oc(o);
+          const lit = view.focus < 0 || view.focus === o;
+          if (o !== parent && lit) heads.push([t, o]);
+          if (!t.dir && lit) { cls += " owned"; fill = ` style="fill:${oc(o)}"`; }
+        }
+      } else if (repoOn) {
         info = repoCard(t);
         if (units.has(t.top)) { cls = "mod unit" + (unitOver.get(t.top) ? " over" : ""); wrapA = D.treeUrl + t.top; }
         else if (!t.dir) { const ri = repoInfo.get(t.path); if (ri) cls += ` k${ri.kind}${ri.weight > 1 ? " over" : ""}`; }
@@ -170,11 +206,18 @@
         }
       }
       const rect = `<rect class="tile ${cls} d${Math.min(t.depth, 3)}" x="${t.x.toFixed(1)}" y="${t.y.toFixed(1)}" width="${t.w.toFixed(1)}" ` +
-        `height="${t.h.toFixed(1)}" rx="${t.dir ? 2 : 1}"${card(info)}/>`;
+        `height="${t.h.toFixed(1)}" rx="${t.dir ? 2 : 1}"${fill}${card(info)}/>`;
       out.push(wrapA ? `<a href="${esc(wrapA)}" target="_blank" rel="noopener">${rect}</a>` : rect, ...after);
       const isUnit = cls.includes("unit"), fs = (t.dir && t.depth === 1) || isUnit ? 11 : t.dir ? 10 : 9;
       if (t.w > t.name.length * fs * 0.6 + 6 && t.h > fs + 4)
         out.push(`<text class="tl ${isUnit ? "unit" : t.dir ? "dir" : "mod"}" x="${(t.x + 3).toFixed(1)}" y="${(t.y + fs + 1).toFixed(1)}" style="font-size:${fs}px">${esc(t.name)}</text>`);
+    }
+    for (const [t, o] of heads) {  // each owner's region: an outline in their colour and their id in the corner
+      out.push(`<rect class="own" x="${t.x.toFixed(1)}" y="${t.y.toFixed(1)}" width="${t.w.toFixed(1)}" height="${t.h.toFixed(1)}" rx="2" style="stroke:${oc(o)}"/>`);
+      const id = OW[o].id, bw = id.length * 7 + 10;
+      if (t.w > bw + 6 && t.h > 18)
+        out.push(`<rect class="ownb" x="${(t.x + t.w - bw - 2).toFixed(1)}" y="${(t.y + 2).toFixed(1)}" width="${bw}" height="15" rx="3" style="fill:${oc(o)}"/>`,
+          `<text class="ownt" x="${(t.x + t.w - 2 - bw / 2).toFixed(1)}" y="${(t.y + 13.2).toFixed(1)}" text-anchor="middle">${esc(id)}</text>`);
     }
     for (const [n, p] of spots) out.push(dotSvg(byN.get(n), p.x, p.y, r));
     out.push("</g>");
@@ -183,10 +226,11 @@
       across.sort((a, c) => a.issue.n - c.issue.n).forEach((e, j) =>
         out.push(dotSvg(e, 120 + (j % perRow) * (step + 2), 8 + step / 2 + Math.floor(j / perRow) * (step + 2), r)));
     }
-    svg.setAttribute("viewBox", `0 0 ${W} ${(head + lay.height).toFixed(0)}`);
+    const H = head + lay.height;
+    svg.setAttribute("viewBox", `0 0 ${W} ${H.toFixed(0)}`);
+    svg.style.width = (W * Math.min(box.w / W, box.h / H) * view.zoom).toFixed(0) + "px";
     svg.innerHTML = out.join("");
     hide();
-    drawLegend();
     if (view.history) drawDock();
   }
 
@@ -347,12 +391,12 @@
     $("dock").hidden = !on;
     if (on) { if (view.layer !== "activity") setLayer("activity", false); ticks = null; view.range = [startOf(store.get("window", N)), N - 1]; rerank(); view.cursor = N - 1; }
     else { view.range = [0, N - 1]; view.cursor = N - 1; rank = null; rerank(); }
-    $("layer-repo").disabled = on || !layerOk.repo;
+    for (const x of ["repo", "owners"]) $("layer-" + x).disabled = on || !layerOk[x];
     draw();
   }
   function setLayer(l, redraw = true) {
-    view.layer = l; store.set("layer", l);
-    for (const x of ["activity", "repo"]) $("layer-" + x).setAttribute("aria-pressed", String(l === x));
+    view.layer = l; store.set("layer", l); view.focus = -1;
+    for (const x of LAYERS) $("layer-" + x).setAttribute("aria-pressed", String(l === x));
     if (redraw) draw();
   }
 
@@ -372,11 +416,50 @@
   $("done").addEventListener("change", (e) => { view.done = e.target.checked; store.set("done", view.done); drawStats(); draw(); });
   $("dot").value = String(view.dot);
   $("dot").addEventListener("input", (e) => { view.dot = +e.target.value; store.set("dot", view.dot); draw(); });
-  for (const l of ["activity", "repo"]) {
+  for (const l of LAYERS) {
     $("layer-" + l).addEventListener("click", () => setLayer(l));
     if (!layerOk[l]) { $("layer-" + l).disabled = true; $("layer-" + l).title = "No data for this layer"; }
   }
+  $("legend").addEventListener("click", (e) => {
+    const b = e.target.closest(".chip");
+    if (b) { const i = +b.dataset.o; view.focus = view.focus === i ? -1 : i; draw(); }
+  });
+
+  // Zoom: a factor on Fit (1 = the whole map in the window), kept per viewer; the point at the middle of the window stays put.
+  const ZOOMS = [0.5, 0.67, 0.8, 1, 1.25, 1.5, 2, 2.5, 3, 4];
+  function setZoom(z) {
+    z = Math.min(Math.max(z, ZOOMS[0]), ZOOMS[ZOOMS.length - 1]);
+    const b = svg.getBoundingClientRect(), mx = innerWidth / 2, my = innerHeight / 2;
+    const fx = (mx - b.left) / b.width, fy = (my - b.top) / b.height;
+    view.zoom = z; store.set("zoom", z); zoomLabel(); draw();
+    const a = svg.getBoundingClientRect();
+    wrapEl.scrollLeft += a.left + fx * a.width - mx; window.scrollBy(0, a.top + fy * a.height - my);
+  }
+  const zoomStep = (d) => {
+    const i = ZOOMS.findIndex((z) => z >= view.zoom - 1e-6);
+    const at = i < 0 ? ZOOMS.length - 1 : i, exact = Math.abs(ZOOMS[at] - view.zoom) < 1e-6;
+    setZoom(ZOOMS[Math.min(Math.max(d > 0 ? (exact ? at + 1 : at) : at - 1, 0), ZOOMS.length - 1)]);
+  };
+  function zoomLabel() { $("zoom-fit").textContent = Math.abs(view.zoom - 1) < 1e-6 ? "Fit" : Math.round(view.zoom * 100) + "%"; }
+  $("zoom-in").addEventListener("click", () => zoomStep(1));
+  $("zoom-out").addEventListener("click", () => zoomStep(-1));
+  $("zoom-fit").addEventListener("click", () => setZoom(1));
+  let pinch = 0;
+  wrapEl.addEventListener("wheel", (e) => {  // trackpad pinch and Ctrl/⌘ + wheel zoom the map, not the page
+    if (!e.ctrlKey && !e.metaKey) return;
+    e.preventDefault();
+    pinch += e.deltaY;
+    if (Math.abs(pinch) > 40) { zoomStep(pinch < 0 ? 1 : -1); pinch = 0; }
+  }, { passive: false });
+  zoomLabel();
+
   document.addEventListener("keydown", (e) => {
+    if (!e.metaKey && !e.ctrlKey && !e.altKey && !e.target.closest("input,select,textarea")) {
+      if (e.key === "+" || e.key === "=") { e.preventDefault(); zoomStep(1); return; }
+      if (e.key === "-" || e.key === "_") { e.preventDefault(); zoomStep(-1); return; }
+      if (e.key === "0") { e.preventDefault(); setZoom(1); return; }
+      if (e.key === "Escape" && !view.history && view.focus >= 0) { view.focus = -1; draw(); return; }
+    }
     if (!view.history || (e.target.closest("input,select,button,textarea,a") && e.target !== tl)) return;
     if (e.key === " ") { e.preventDefault(); view.playing ? pause() : play(); }
     else if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); step((e.key === "ArrowRight" ? 1 : -1) * (e.shiftKey ? 10 : 1)); }
@@ -384,7 +467,8 @@
     else if (e.key === "End") { e.preventDefault(); step(N); }
     else if (e.key === "Escape") setHistory(false);
   });
-  window.addEventListener("resize", () => { ticks = null; if (view.history) drawDock(); });
+  let sized = 0;
+  window.addEventListener("resize", () => { ticks = null; cancelAnimationFrame(sized); sized = requestAnimationFrame(draw); });
 
   rerank();
   setLayer(view.layer, false);
